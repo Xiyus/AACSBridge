@@ -373,6 +373,13 @@ public static class CompatibilityGuard
         }
 
         var cardModelType = game.GetType("MegaCrit.Sts2.Core.Models.CardModel", throwOnError: false);
+        var rngType = game.GetType("MegaCrit.Sts2.Core.Random.Rng", throwOnError: false);
+        var randomTransform = game.GetType("MegaCrit.Sts2.Core.Factories.CardFactory")?.GetMethods(AllMembers)
+            .Any(method => method.Name == "CreateRandomCardForTransform" && method.IsStatic && method.ReturnType == cardModelType
+                && method.GetParameters().Select(parameter => parameter.ParameterType)
+                    .SequenceEqual(new[] { cardModelType, typeof(bool), rngType }));
+        if (randomTransform != true)
+            failures.Add("游戏：CardFactory.CreateRandomCardForTransform(CardModel, bool, Rng) 接口缺失——无法保留本局变形卡池策略。");
         var addCard = combatState.GetMethods(AllMembers)
             .Where(method => method.Name == "AddCard")
             .FirstOrDefault(method => method.GetParameters().FirstOrDefault()?.ParameterType == cardModelType);

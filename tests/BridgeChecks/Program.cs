@@ -328,6 +328,14 @@ void Run()
         "explicit zero X derivative does not use missing-value default");
     Check(StatusDiscardCount("D:CreateBurnInDiscard", 0, [new("amount", 3)]) == 3,
         "fixed derivative fallback preserves printed count");
+    var fixed99 = Op(Spec("apply_power", "vulnerable", "selected_enemy", values: [new("amount", 99)],
+        flags: ["fixed_99_enemy_status", "vulnerable_reference", "apply_status_reference"]), "T:Apply", OperationScope.SingleEnemyOnly);
+    Check(CardEffectRules.IsRestrictedEffect(fixed99), "fixed 99 status is a restricted effect used by native upgrade generation to prevent Exhaust removal");
+    var randomEligibility = typeof(ChaosCompositePower).Assembly.GetType("AutoAnthony.ChaosOperationExecutor")!
+        .GetMethods(BindingFlags.NonPublic | BindingFlags.Static).Single(method => method.Name == "CanBeRandomlyGeneratedInCombat"
+            && method.GetParameters()[0].ParameterType == typeof(IReadOnlyList<GeneratorOperation>));
+    Check(!(bool)randomEligibility.Invoke(null, [new GeneratorOperation[] { fixed99 }])!,
+        "shared AA random-generation filter excludes restricted 99-status cards");
     var triggerAtoms = 0;
     var payloadAtoms = 0;
     var auditRows = new List<object>();
@@ -575,6 +583,23 @@ void Run()
             "random transform wraps native generated replacement without an unrelated derivative upgrade");
     }
     finally { transformHarmony.UnpatchAll(transformHarmony.Id); }
+    var poolPatch = assembly.GetType("AutoAnthonyCombatSolverBridge.Patches.ChaosTransformationPoolPatch")!
+        .GetMethod("Prefix", BindingFlags.NonPublic | BindingFlags.Static)!;
+    var nativeTransformFactory = typeof(MegaCrit.Sts2.Core.Factories.CardFactory).GetMethods()
+        .Single(method => method.Name == "CreateRandomCardForTransform" && method.GetParameters().Length == 3);
+    var activePoolHarmony = new HarmonyLib.Harmony("aa_bridge_active_transformation_pool_contract");
+    activePoolHarmony.Patch(randomTransformFactory, prefix: new HarmonyLib.HarmonyMethod(poolPatch));
+    activePoolHarmony.Patch(nativeTransformFactory, prefix: new HarmonyLib.HarmonyMethod(typeof(TransformFactoryCapture).GetMethod("Prefix")!));
+    try
+    {
+        TransformFactoryCapture.Original = null!;
+        var replacement = randomTransformFactory.Invoke(null, [transformSimulator, transformOriginal, true, selectionRng]);
+        Check(ReferenceEquals(replacement, transformGenerated) && ReferenceEquals(TransformFactoryCapture.Original, transformOriginal),
+            "active-pool adaptation bypasses root cached transformation candidates and invokes native default pool overload");
+        Check(ReferenceEquals(TransformFactoryCapture.Rng, selectionRng) && TransformFactoryCapture.InCombat,
+            "active-pool adaptation preserves selected card, combat flag and branch RNG");
+    }
+    finally { activePoolHarmony.UnpatchAll(activePoolHarmony.Id); }
     var choiceMirror = assembly.GetType("AutoAnthonyCombatSolverBridge.CombatSolver.ChaosCardChoiceMirror")!;
     var otherPools = choiceMirror.GetMethod("OtherCharacterPools", BindingFlags.NonPublic | BindingFlags.Static)!;
     var ownPool = (MegaCrit.Sts2.Core.Models.CardPoolModel)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(
