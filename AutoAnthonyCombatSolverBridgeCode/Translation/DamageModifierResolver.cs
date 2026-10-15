@@ -8,13 +8,37 @@ using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Powers;
 using CardTag = MegaCrit.Sts2.Core.Entities.Cards.CardTag;
 using AutoAnthonyCombatSolverBridge.CombatSolver;
+using AutoAnthonyCombatSolverBridge.Bootstrap;
 
 namespace AutoAnthonyCombatSolverBridge.Translation;
 
-/// <summary>Standalone modifiers with exact branch-state counts. Dependency prefixes remain rejected.</summary>
+/// <summary>Damage and hit modifiers, using branch-state counts and supported dependency prefixes.</summary>
 internal static class DamageModifierResolver
 {
-    internal static bool IsSupportedModifier(OperationRuntimeSpec spec) => spec.Opcode switch
+    // The 0.3.139/143 and 0.3.146 executors use different arithmetic for this effect.
+    // Compare normalized method behavior once, so repackaging/version changes alone need no update.
+    private static readonly bool? GeneratedCardDamageCountsOnce = ReadGeneratedCardDamageRule();
+
+    private static bool? ReadGeneratedCardDamageRule()
+    {
+        try
+        {
+            var method = HarmonyLib.AccessTools.Method(typeof(ChaosOperationExecutor), "DamageAndHits");
+            return method is null ? null : IdentifyGeneratedCardDamageRule(BehaviorContract.Fingerprint(method));
+        }
+        catch (Exception) { return null; } // Unreadable behavior excludes this effect, not the entire bridge.
+    }
+
+    internal static bool? IdentifyGeneratedCardDamageRule(string fingerprint) => fingerprint switch
+    {
+        "7F56AD75FECD755C9A256ACFEA37605759ED822EE8AC3455DBB216B32DABA3EE" => false, // 0.3.139/143
+        "017BCF353D96F380D777E96C65A95BEF8E7163587EB596EA8768EB104E91B340" => true,  // 0.3.146
+        _ => null
+    };
+
+    internal static bool IsSupportedModifier(OperationRuntimeSpec spec) =>
+        (spec.Variant != "r_bonuspergeneratedcardthiscombat" || GeneratedCardDamageCountsOnce.HasValue)
+        && (spec.Opcode switch
     {
         "template_modifier" => spec.Variant is "exhaust_pile_scaled" or "m_damageperexhaustcard"
             or "vulnerable_scaled" or "strike_count_scaled" or "m_damageminuspercardinhand"
@@ -44,7 +68,7 @@ internal static class DamageModifierResolver
         "modify_orb_slots" => spec.Variant == "loss",
         "modify_block" => spec.Variant == "strength_scaled",
         _ => false,
-    };
+    });
 
     internal static (decimal Damage, int Hits) Resolve(OperationExecutionContext context,
         decimal baseDamage, int baseHits)
@@ -195,10 +219,13 @@ internal static class DamageModifierResolver
                     break;
                 case "r_foreachgeneratedcardcombat":
                 case "r_bonuspergeneratedcardthiscombat":
-                    // 源码 L3466-3468：damage += amount × 本战斗生成卡数（根历史 + 模拟内）
-                    damage += (decimal)amount * (combat.GetCardsGeneratedBeforePrediction(owner)
+                    var generatedCount = combat.GetCardsGeneratedBeforePrediction(owner)
                         + mirror.Simulator.History.Entries.OfType<CombatPredictionCardGeneratedEntry>()
-                            .Count(entry => entry.Creator == owner));
+                            .Count(entry => entry.Creator == owner);
+                    // With a count prefix, repeats already includes the generated-card count in AA 0.3.146.
+                    damage += spec.Variant == "r_bonuspergeneratedcardthiscombat" && GeneratedCardDamageCountsOnce == true
+                        ? (decimal)rawAmount * RepeatCount(generatedCount)
+                        : (decimal)amount * generatedCount;
                     break;
                 case "hp_loss_scaled" when spec.Opcode == "modify_hits":
                     // 源码 L3385-3391：H += amount × HP 损失事件数

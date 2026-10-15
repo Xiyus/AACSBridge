@@ -117,6 +117,7 @@ void Run()
     Check((bool)cardSupportPolicy.Invoke(null, [true, "1"])!, "compatibility fallback cannot be bypassed by strict environment flag");
     Check(!(bool)cardSupportPolicy.Invoke(null, [false, "1"])!, "matching versions preserve explicit strict mode");
     Check((bool)cardSupportPolicy.Invoke(null, [false, null])!, "default card policy remains conservative");
+    GeneratedCardDamageChecks.Run(Check);
     OperationRuntimeSpec Spec(string opcode, string variant, string target, RuntimeTriggerSpec? trigger = null,
         RuntimeValueSlot[]? values = null, string[]? flags = null) =>
         new(1, opcode, variant, target, "none", "none", "any", flags ?? [], values ?? [], Trigger: trigger);
