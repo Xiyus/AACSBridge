@@ -1,13 +1,22 @@
 using AutoAnthony;
+using System.Reflection;
 using CombatSolver;
 using CombatSolver.Engine.Common;
+using CombatSolver.Engine.InCombat.Simulation;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Models;
 
 namespace AutoAnthonyCombatSolverBridge.CombatSolver;
 
 /// <summary>Detached saved state. Never mutate a receiver shared by sibling branches.</summary>
 internal sealed class ChaosCompositePredictionState : IPredictionStateForkable, IPredictionForkBoundary
 {
+    private const BindingFlags InstanceMembers = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+    private static readonly PropertyInfo? SourceProperty = typeof(ChaosCompositePower).GetProperty("SourceCombatCard", InstanceMembers);
+    private static readonly PropertyInfo? GrowthProperty = typeof(ChaosCompositePower).GetProperty("RollingDamageGrowth", InstanceMembers);
+    private static readonly PropertyInfo? CardGrowthProperty = typeof(ChaosCardModel).GetProperty("OperationDamageGrowth", InstanceMembers);
+    private static readonly MethodInfo? EnsureGrowthMethod = typeof(ChaosCompositePower).GetMethod("EnsureLegacyRollingGrowth", InstanceMembers);
+    private static readonly MethodInfo? IncreaseGrowthMethod = typeof(ChaosCompositePower).GetMethod("IncreaseRollingDamage", InstanceMembers);
     public HashSet<int> ActiveTriggers { get; private set; } = [];
     public Dictionary<int, int> Activations { get; private set; } = [];
     public ChaosCompositePower Snapshot { get; private set; }
@@ -17,21 +26,61 @@ internal sealed class ChaosCompositePredictionState : IPredictionStateForkable, 
     public long CapturedValuesHash { get; }
     public long DefinitionHash { get; }
     public long ProfileHash { get; }
+    public long GrowthHash { get; private set; }
+    public CardModel? SourceCombatCard { get; }
+    public CardModel? SourceDeckVersion { get; }
+    public bool UsesOperationGrowth => FingerprintValues[0] == 6;
 
     public ChaosCompositePredictionState(ChaosCompositePower source)
     {
         Snapshot = PredictionUtils.CloneModelForSimulation(source);
         Snapshot.CapturedOperationValues = source.CapturedOperationValues.ToArray();
         OwnerPlayer = source.Owner?.Player;
+        SourceCombatCard = GetSourceCard(source);
+        SourceDeckVersion = SourceCombatCard?.DeckVersion;
         FingerprintValues = Snapshot.CaptureMultiplayerState();
-        if (FingerprintValues.Length < 34 || FingerprintValues[0] != 5)
-            throw PredictionUnsupportedException.ForContent("ChaosCompositePower 隐藏状态 schema 不是 5。", typeof(ChaosCompositePower));
+        if (FingerprintValues.Length < 34 || FingerprintValues[0] is not (5 or 6))
+            throw PredictionUnsupportedException.ForContent("ChaosCompositePower 隐藏状态 schema 不是 5/6。", typeof(ChaosCompositePower));
         CapturedValuesHash = Hash(string.Join(',', Snapshot.CapturedOperationValues));
         DefinitionHash = Hash(Snapshot.SourceTinkeredDefinitionPayload);
         ProfileHash = Hash(Snapshot.ProfileId);
+        Refresh();
     }
 
-    public void Refresh() => FingerprintValues = Snapshot.CaptureMultiplayerState();
+    public void Refresh()
+    {
+        FingerprintValues = Snapshot.CaptureMultiplayerState();
+        GrowthHash = UsesOperationGrowth ? Hash(string.Join(',', (int[])GrowthProperty!.GetValue(Snapshot)!)) : 0;
+    }
+
+    internal static CardModel? GetSourceCard(ChaosCompositePower power) => SourceProperty?.GetValue(power) as CardModel;
+
+    internal static void BindSource(ChaosCompositePower power, CardModel card) => SourceProperty?.SetValue(power, card);
+
+    internal static void ApplyGrowth(ChaosCompositePower power, ChaosCardModel card)
+    {
+        if (GrowthProperty is not null) CardGrowthProperty!.SetValue(card, GrowthProperty.GetValue(power));
+    }
+
+    internal PredictedCard? ResolveSource(CombatPredictionSimulator simulator)
+    {
+        if (SourceCombatCard is null || OwnerPlayer is null) return null;
+        var source = simulator.State.GetPlayerCombatState(OwnerPlayer).FindCard(SourceCombatCard);
+        return source?.Preview.Owner == OwnerPlayer && !source.Preview.HasBeenRemovedFromState ? source : null;
+    }
+
+    internal void PrepareGrowth()
+    {
+        if (!UsesOperationGrowth) return;
+        EnsureGrowthMethod!.Invoke(Snapshot, null);
+        Refresh();
+    }
+
+    internal void IncreaseGrowth(int index, int amount)
+    {
+        IncreaseGrowthMethod!.Invoke(Snapshot, [index, amount]);
+        Refresh();
+    }
 
     public object Fork(PredictionForkContext context)
     {

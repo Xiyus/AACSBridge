@@ -31,6 +31,10 @@ public sealed record OperationExecutionContext(
     bool UsePoweredCardDamage = false,
     bool HasTargetOverride = false)
 {
+    public global::CombatSolver.Engine.Common.PredictedCard? TriggerSourceCard { get; init; }
+    public bool HasTriggerSourceBinding { get; init; }
+    public Action<int, int>? IncreaseTriggeredDamage { get; init; }
+
     public global::CombatSolver.Engine.Common.PredictedCard? ReferencedCard
         => SelectedCards.FirstOrDefault() ?? Resolution?.LastMovedCard ?? Resolution?.IterationCard ?? EventCard;
     public IReadOnlyList<global::CombatSolver.Engine.Common.PredictedCard> SelectedCards

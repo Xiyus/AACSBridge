@@ -19,6 +19,8 @@ public sealed class AutoPlayHandler : IOperationHandler
     internal static PredictedCard? LiveSource(OperationExecutionContext context)
     {
         var simulator = context.Mirror.Simulator;
+        if (ChaosGrowthSupport.UsesOperationGrowth)
+            return CombatSourceCardResolver.Resolve(context) is { } sourceCard ? simulator.State.FindCard(sourceCard) : null;
         if (context.Mirror.Card.GetPile(simulator.State) is not null) return context.Mirror.Card;
         var source = context.Card;
         var cards = context.Mirror.OwnerState.AllCards;

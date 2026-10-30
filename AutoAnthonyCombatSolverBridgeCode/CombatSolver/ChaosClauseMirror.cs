@@ -27,26 +27,41 @@ internal static class ChaosClauseMirror
     }
     internal static bool Execute(CombatPredictionSimulator simulator, PredictedCard predicted, ChaosCardModel card,
         CardPlay play, int triggerIndex, OperationResolutionState resolution, PredictedCard? eventCard,
-        decimal eventAmount, Creature? target, bool powered, bool corruptionExhaust = true, bool triggered = true)
+        decimal eventAmount, Creature? target, bool powered, bool corruptionExhaust = true, bool triggered = true,
+        PredictedCard? triggerSourceCard = null, bool hasTriggerSourceBinding = false, Action<int, int>? increaseTriggeredDamage = null)
     {
         simulator.AcknowledgeExecutionDispatch();
         var context = new CardOnPlayMirrorContext { Simulator = simulator, Card = predicted, CardPlay = play };
         var operations = card.Generated.Operations;
+        // Native energy-spent iteration skips every modifier, unlike other immediate clauses.
+        var allowRollingGrowth = ChaosGrowthSupport.UsesOperationGrowth
+            && (triggered || operations[triggerIndex].Template != "D:ForEachEnergySpentThisTurn");
         if (target is not null && operations.Skip(triggerIndex + 1).Any(op => op.Template == "NCR:CopyTargetDebuffsToOthers"
                 && op.Parameters.GetValueOrDefault("triggerIndex", -1) == triggerIndex))
             resolution.TargetDebuffSnapshot = TargetDebuffResolver.Capture(simulator, target);
         for (var index = triggerIndex + 1; index < operations.Count; index++)
         {
             var op = operations[index];
-            if (op.Parameters.GetValueOrDefault("triggerIndex", -1) != triggerIndex || op.Scope == OperationScope.Modifier
+            if (op.Parameters.GetValueOrDefault("triggerIndex", -1) != triggerIndex
+                || op.Scope == OperationScope.Modifier && !(allowRollingGrowth && op.Template == "CL:IncreaseRollingDamage")
                 || op.Template is "D:ReplayEventCard" or "I:ReplayAttack"
                 || corruptionExhaust && op.Template == "N:Exhaust" && op.RuntimeSpec?.Variant == "referenced") continue;
             if (!ChaosCardSlotMirror.Resolve(context, card, index, resolution, eventCard)) return Suspend();
             var spec = ChaosOperationExecutor.EffectiveRuntimeSpec(card, index);
             var execution = new OperationExecutionContext(context, card, new OperationShape(index, op.Scope, spec),
                 target, IsTriggered: triggered, Resolution: resolution, EventAmount: eventAmount, EventCard: eventCard,
-                UsePoweredCardDamage: powered, HasTargetOverride: true);
+                UsePoweredCardDamage: powered, HasTargetOverride: true)
+            {
+                TriggerSourceCard = triggerSourceCard,
+                HasTriggerSourceBinding = hasTriggerSourceBinding,
+                IncreaseTriggeredDamage = increaseTriggeredDamage
+            };
             if (!DependencyResolver.Matches(execution) || DependencyResolver.Multiplier(execution) <= 0) continue;
+            if (op.Template == "CL:IncreaseRollingDamage")
+            {
+                ChaosGrowthSupport.ExecuteGrowth(execution);
+                continue;
+            }
             if (SelectionEffectResolver.TryExecute(execution))
             {
                 if (simulator.HasPendingChoice) return Suspend();

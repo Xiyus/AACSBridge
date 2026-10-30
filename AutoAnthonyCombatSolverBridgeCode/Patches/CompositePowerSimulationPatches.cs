@@ -108,7 +108,8 @@ internal static class CompositePowerContinuationPatch
             // Base64 cannot introduce the stamp's semicolon field delimiter.
             static string Encode(string value) => Convert.ToBase64String(Encoding.UTF8.GetBytes(value));
             return $"{power.Owner.CombatId}:{string.Join(',', snapshot.CaptureMultiplayerState())}:" +
-                   $"{Encode(snapshot.ProfileId)}:{Encode(snapshot.SourceTinkeredDefinitionPayload)}";
+                   $"{Encode(snapshot.ProfileId)}:{Encode(snapshot.SourceTinkeredDefinitionPayload)}:" +
+                   $"{ChaosCompositePowerMirror.SourceLocation(power, simulator)}";
         }).OrderBy(value => value, StringComparer.Ordinal).ToArray();
         if (states.Length > 0) text.Append(";AA6=").AppendJoin('|', states);
     }

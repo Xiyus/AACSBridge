@@ -33,6 +33,7 @@ internal static class DamageModifierResolver
     {
         "7F56AD75FECD755C9A256ACFEA37605759ED822EE8AC3455DBB216B32DABA3EE" => false, // 0.3.139/143
         "017BCF353D96F380D777E96C65A95BEF8E7163587EB596EA8768EB104E91B340" => true,  // 0.3.146
+        "A07507E14A797A541562428ADF643475837B807B7D1E1E34C1423ACE8AA2FEC9" => true,  // 0.3.153
         _ => null
     };
 
@@ -76,7 +77,7 @@ internal static class DamageModifierResolver
         var card = context.Card;
         var mirror = context.Mirror;
         var owner = card.Owner;
-        var damage = baseDamage + card.ExtraDamage;
+        var damage = baseDamage + card.ExtraDamage + ChaosGrowthSupport.OperationDamageBonus(card, context.Shape.OperationIndex);
         var dynamicHits = 0;
         var hasDynamicHits = false;
         var additionalHits = 0;

@@ -156,6 +156,12 @@ public sealed class TemplateIndependentActionHandler : IOperationHandler
                 mirror.Simulator.GainMaxHp(owner.Creature, amount);
                 return;
             case "i_increasedamagethiscombat":
+            {
+                if (amount == 0) return;
+                var source = ChaosGrowthSupport.UsesOperationGrowth ? CombatSourceCardResolver.Resolve(context) : context.Card;
+                if (source is not null) source.ExtraDamage += amount;
+                return;
+            }
             case "d_increasethiscarddamagerun":
                 // 源码 L3245/L3571-3578：card.ExtraDamage += amount
                 // 镜像：MutablePreview 的 ExtraDamage（分支 COW——每次打出递增，与实际一致）
@@ -253,7 +259,7 @@ public sealed class TemplateIndependentActionHandler : IOperationHandler
             case "d_increasethiscardcost":
             {
                 // 源码：本卡费用 +amount
-                CombatSourceCardResolver.Resolve(context).EnergyCost.AddThisCombat(Math.Max(1, amount));
+                CombatSourceCardResolver.Resolve(context)?.EnergyCost.AddThisCombat(Math.Max(1, amount));
                 return;
             }
             case "i_proxyatomic_foregoneconclusion":
@@ -412,7 +418,7 @@ public sealed class TemplateIndependentActionHandler : IOperationHandler
             case "i_reducethiscardcostcombat":
             {
                 // 源码 L3150：本卡费用 -amount（本战斗）
-                CombatSourceCardResolver.Resolve(context).EnergyCost.AddThisCombat(-amount);
+                CombatSourceCardResolver.Resolve(context)?.EnergyCost.AddThisCombat(-amount);
                 return;
             }
             case "i_drawuntilnonattack":
@@ -445,7 +451,7 @@ public sealed class TemplateIndependentActionHandler : IOperationHandler
             case "d_setthiscardcostzero":
             {
                 // 源码 L2264：card.EnergyCost.SetThisCombat(0)
-                CombatSourceCardResolver.Resolve(context).EnergyCost.SetThisCombat(0);
+                CombatSourceCardResolver.Resolve(context)?.EnergyCost.SetThisCombat(0);
                 return;
             }
             case "d_increaseallclaws":

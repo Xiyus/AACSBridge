@@ -48,7 +48,7 @@ public sealed class DamageHandler : IOperationHandler
 
         var amount = context.ExecutableAmount;
         decimal damage = context.RuntimeValue("damage", amount);
-        damage = ChaosOperationExecutor.ResolveTriggeredRollingDamage(card.Generated.Operations,
+        damage = ChaosGrowthSupport.ResolveLegacyTriggeredDamage(card.Generated.Operations,
             context.Shape.OperationIndex, damage, context.EventAmount, context.IsTriggered);
         var hits = Math.Max(0, context.RuntimeValue("hits", 1));
         if (spec.Variant == "cards_played_combat")

@@ -117,7 +117,11 @@ void Run()
     Check((bool)cardSupportPolicy.Invoke(null, [true, "1"])!, "compatibility fallback cannot be bypassed by strict environment flag");
     Check(!(bool)cardSupportPolicy.Invoke(null, [false, "1"])!, "matching versions preserve explicit strict mode");
     Check((bool)cardSupportPolicy.Invoke(null, [false, null])!, "default card policy remains conservative");
+    CardGrowthStateChecks.Run(Check);
     GeneratedCardDamageChecks.Run(Check);
+    CompositeGrowthChecks.Run(Check);
+    CombatSourceChecks.Run(Check);
+    CompositeExecutionChecks.Run(Check);
     OperationRuntimeSpec Spec(string opcode, string variant, string target, RuntimeTriggerSpec? trigger = null,
         RuntimeValueSlot[]? values = null, string[]? flags = null) =>
         new(1, opcode, variant, target, "none", "none", "any", flags ?? [], values ?? [], Trigger: trigger);
@@ -548,10 +552,11 @@ void Run()
     Check(ReferenceEquals(sourceResolver.Invoke(null, [detachedSource, new ChaosCardModel[] { sameDefinitionSource, matchingDeckSource }]), matchingDeckSource),
         "delayed host-cost mutation prefers exact deck identity over first same-slot combat card");
     detachedSource.DeckVersion = null;
-    Check(ReferenceEquals(sourceResolver.Invoke(null, [detachedSource, new ChaosCardModel[] { sameDefinitionSource, matchingDeckSource }]), sameDefinitionSource),
-        "host-cost source lookup retains AA first matching definition fallback order");
-    Check(ReferenceEquals(sourceResolver.Invoke(null, [detachedSource, Array.Empty<ChaosCardModel>()]), detachedSource),
-        "removed combat source falls back to temporary receiver without inventing a new card");
+    var explicitSource = typeof(ChaosCompositePower).GetProperty("SourceCombatCard", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public) is not null;
+    Check(ReferenceEquals(sourceResolver.Invoke(null, [detachedSource, new ChaosCardModel[] { sameDefinitionSource, matchingDeckSource }]), explicitSource ? null : sameDefinitionSource),
+        "host-cost source lookup follows native missing-deck behavior");
+    Check(ReferenceEquals(sourceResolver.Invoke(null, [detachedSource, Array.Empty<ChaosCardModel>()]), explicitSource ? null : detachedSource),
+        "removed combat source follows native missing-source behavior");
     var derivativeMirror = assembly.GetType("AutoAnthonyCombatSolverBridge.CombatSolver.ChaosDerivativeMirror")!;
     var randomReplacement = derivativeMirror.GetMethod("TransformReplacement", BindingFlags.Static | BindingFlags.NonPublic)!;
     var randomTransformFactory = solver.GetType("CombatSolver.Engine.InCombat.Extensions.CombatCardGenerationExtensions")!

@@ -58,7 +58,7 @@ public static class CompatibilityGuard
             "CanBeRandomlyGeneratedInCombat", "OrbEvokeRepeatCount", "DerivativeIsUpgraded", "SimpleHandDerivativeProducerTemplates",
             "DependencyPrefix", "IsRepeatedDependencyDamagePayoff", "CardSelectorForSlot", "SelectionCountForEffect",
             "SkipsCardSelectionAtZero", "UpgradedOperationRepeatCount", "GeneratedCardsAreUpgraded", "DamageModifierSharesResolution",
-            "RollingGrowthOwner", "ResolveTriggeredRollingDamage", "DoomThresholdMultiplier", "GeneratedCardChoiceCandidateCount",
+            "RollingGrowthOwner", "DoomThresholdMultiplier", "GeneratedCardChoiceCandidateCount",
             "ExecutableDerivativeDiscardCount"]),
         ("AutoAnthony.ChaosDerivativeResolver", ["Create", "Definition", "Matches"]),
         ("AutoAnthony.ChaosCompositePower", ["Definition", "Configure", "FireTriggers", "ConfigureTinkered",
@@ -103,6 +103,9 @@ public static class CompatibilityGuard
         ("CombatSolver.PersistentPowerSupport", ["TriggerAfterSideTurnStart"]),
         ("CombatSolver.EndTurnPowerSupport", ["TriggerRegular"]),
         ("CombatSolver.ContinuationStamp", ["AppendPowers"]),
+        ("CombatSolver.CombatBeamSolver", ["CaptureCardStateFingerprintForTesting"]),
+        ("CombatSolver.StateFingerprint", ["First", "Second"]),
+        ("CombatSolver.StateFingerprintBuilder", ["Add", "Finish"]),
         ("CombatSolver.CardChoiceMirrors", ["Register"]),
         ("CombatSolver.PowerDynamicVarWarmup", ["RegisterAdaptedCanonicalPower"]),
         ("CombatSolver.IncompatibleGameplayModException", []),
@@ -143,6 +146,7 @@ public static class CompatibilityGuard
 
         var aa = InspectMod("AutoAnthony", aaAssembly, "AutoAnthony.json", AutoAnthonyContract, failures, notes);
         var cs = InspectMod("CombatSolver", csAssembly, "CombatSolver.json", CombatSolverContract, failures, notes);
+        VerifyGrowthContract(aaAssembly, failures);
 
         aa = VerifyAutoAnthonyVersions(aaAssembly, aa, failures, notes);
         VerifyCombatSolverVersions(csAssembly, cs, failures, notes);
@@ -161,6 +165,40 @@ public static class CompatibilityGuard
     internal static bool RequiresConservativeMode(Version? anthony, Version? solver, int behaviorDrifts)
         => anthony != Version.Parse(CompatibilityReport.TestedAutoAnthonyVersion)
             || solver != Version.Parse(CompatibilityReport.TestedCombatSolverVersion) || behaviorDrifts > 0;
+
+    private static void VerifyGrowthContract(Assembly? assembly, List<string> failures)
+    {
+        if (assembly is null) return;
+        var card = assembly.GetType("AutoAnthony.ChaosCardModel");
+        var power = assembly.GetType("AutoAnthony.ChaosCompositePower");
+        var executor = assembly.GetType("AutoAnthony.ChaosOperationExecutor");
+        var operation = assembly.GetType("ChaosCardGenerator.GeneratorOperation");
+        if (card is null || power is null || executor is null || operation is null) return; // Common contract reports these.
+        var operations = typeof(IReadOnlyList<>).MakeGenericType(operation);
+        bool Method(Type type, string name, bool isStatic, Type returns, params Type[] parameters)
+        {
+            var method = type.GetMethod(name, AllMembers, parameters);
+            return method is not null && method.IsStatic == isStatic && method.ReturnType == returns;
+        }
+        bool Property(Type type, string name, Type valueType) => type.GetProperty(name, AllMembers) is { } property
+            && property.PropertyType == valueType && property.GetMethod is not null && property.SetMethod is not null;
+
+        // A partially changed new API must not accidentally select legacy semantics.
+        var hasNewApi = card.GetMember("OperationDamageBonus", AllMembers).Length > 0
+            || power.GetMember("RollingDamageGrowth", AllMembers).Length > 0;
+        var valid = hasNewApi
+            ? Method(card, "OperationDamageBonus", false, typeof(int), typeof(int))
+                && Method(card, "IncreaseOperationDamage", false, typeof(void), typeof(int), typeof(int))
+                && Property(card, "OperationDamageGrowth", typeof(int[]))
+                && Method(executor, "RollingGrowthDamageIndex", true, typeof(int), operations, typeof(int))
+                && Property(power, "RollingDamageGrowth", typeof(int[]))
+                && Property(power, "SourceCombatCard", card)
+                && Method(power, "EnsureLegacyRollingGrowth", false, typeof(void))
+                && Method(power, "IncreaseRollingDamage", false, typeof(void), typeof(int), typeof(int))
+            : Method(executor, "ResolveTriggeredRollingDamage", true, typeof(decimal),
+                operations, typeof(int), typeof(decimal), typeof(decimal), typeof(bool));
+        if (!valid) failures.Add("AutoAnthony 伤害成长必要接口不兼容：需要完整的逐项成长接口或旧版 ResolveTriggeredRollingDamage 接口。");
+    }
 
     private static void VerifyCompositeSeams(BridgeModFacts aa, BridgeModFacts cs, Assembly? solver, List<string> failures)
     {
@@ -190,6 +228,8 @@ public static class CompatibilityGuard
             ("CombatSolver.PersistentPowerSupport", "TriggerAfterSideTurnStart", "System.Boolean", 5),
             ("CombatSolver.EndTurnPowerSupport", "TriggerRegular", "System.Boolean", 5),
             ("CombatSolver.ContinuationStamp", "AppendPowers", "System.Void", 3),
+            ("CombatSolver.ContinuationStamp", "AppendCard", "System.Void", 3),
+            ("CombatSolver.CombatBeamSolver", "CaptureCardStateFingerprintForTesting", "CombatSolver.StateFingerprint", 1),
             ("CombatSolver.Engine.InCombat.Mirrors.HookMirrors", "AfterCardExhausted", "System.Void", 3),
             ("CombatSolver.PowerLifecycleSupport", "ResolvePowerAmountChanges", "System.Void", 2),
             ("CombatSolver.PowerLifecycleSupport", "AfterEnergySpent", "System.Void", 4),

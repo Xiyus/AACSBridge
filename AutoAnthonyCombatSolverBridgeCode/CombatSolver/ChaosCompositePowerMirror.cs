@@ -88,6 +88,8 @@ internal static class ChaosCompositePowerMirror
         PowerHiddenStateMirrors.Register<ChaosCompositePower>("aa6.values", (s, p) => Read(s, p).CapturedValuesHash);
         PowerHiddenStateMirrors.Register<ChaosCompositePower>("aa6.definition", (s, p) => Read(s, p).DefinitionHash);
         PowerHiddenStateMirrors.Register<ChaosCompositePower>("aa6.profile", (s, p) => Read(s, p).ProfileHash);
+        PowerHiddenStateMirrors.Register<ChaosCompositePower>("aa6.growth", (s, p) => Read(s, p).GrowthHash);
+        PowerHiddenStateMirrors.Register<ChaosCompositePower>("aa6.source", (s, p) => SourceLocation(p, s));
         PowerHiddenStateMirrors.Register<ChaosCompositePower>("aa6.budget", (s, p) =>
         {
             // Conservatively bounded between input/turn boundaries; include it in search equivalence.
@@ -274,7 +276,30 @@ internal static class ChaosCompositePowerMirror
         }
     }
 
-    private static PredictedCard Source(ChaosCompositePower power, Player? ownerPlayer)
+    // A pile position distinguishes identical copies and is stable between actual and predicted continuation captures.
+    internal static long SourceLocation(ChaosCompositePower power, CombatPredictionSimulator? simulator)
+    {
+        if (simulator is null)
+        {
+            var source = ChaosCompositePredictionState.GetSourceCard(power);
+            if (source is null) return -1;
+            if (source.Owner != power.Owner?.Player || source.HasBeenRemovedFromState) return -2;
+            if (source.Pile is not { } pile || !pile.IsCombatPile)
+                return -3; // Valid native binding outside the supported combat-pile representation.
+            for (var index = 0; index < pile.Cards.Count; index++)
+                if (ReferenceEquals(pile.Cards[index], source)) return ((long)pile.Type << 32) | (uint)index;
+            return -3;
+        }
+        var state = Read(simulator, power);
+        if (state.SourceCombatCard is null) return -1;
+        var predicted = state.ResolveSource(simulator);
+        if (predicted?.GetPile(simulator.State) is not { } predictedPile) return -2;
+        for (var index = 0; index < predictedPile.Cards.Count; index++)
+            if (ReferenceEquals(predictedPile.Cards[index], predicted)) return ((long)predictedPile.Type << 32) | (uint)index;
+        return -2;
+    }
+
+    private static PredictedCard Source(ChaosCompositePower power, Player? ownerPlayer, CardModel? sourceDeckVersion = null)
     {
         if (power.ProfileId.Length != 0)
             throw Unsupported("外部角色 Profile 的复合 Power 尚未适配");
@@ -286,15 +311,18 @@ internal static class ChaosCompositePowerMirror
         if (power.SourceTinkeredDefinitionPayload.Length > 0)
             card.ApplyCapturedDefinition(CardTinkeringApi.DeserializeCard(power.SourceTinkeredDefinitionPayload));
         bool MatchesSource(ChaosCardModel candidate) => candidate.Definition.Slot == power.Slot
+            && (!ChaosGrowthSupport.UsesOperationGrowth || candidate.Generated.Character == power.Character)
             && candidate.RuntimeProfileId == power.ProfileId && candidate.EffectiveDefinitionPayload == power.SourceTinkeredDefinitionPayload;
-        var deckVersion = (uint)power.SourceDeckIndex < (uint)ownerPlayer.Deck.Cards.Count
+        var deckVersion = sourceDeckVersion as ChaosCardModel ?? ((uint)power.SourceDeckIndex < (uint)ownerPlayer.Deck.Cards.Count
             && ownerPlayer.Deck.Cards[power.SourceDeckIndex] is ChaosCardModel indexed && MatchesSource(indexed)
-                ? indexed : ownerPlayer.Deck.Cards.OfType<ChaosCardModel>().FirstOrDefault(MatchesSource);
+                ? indexed : ChaosGrowthSupport.UsesOperationGrowth ? null
+                    : ownerPlayer.Deck.Cards.OfType<ChaosCardModel>().FirstOrDefault(MatchesSource));
         if (deckVersion is not null) card.DeckVersion = deckVersion;
         card.ResolvedSpecialXValue = power.SpecialXValue;
         card.SetResolvedXValues(power.ResolvedEnergyXValue, power.ResolvedStarXValue);
         if (power.SourceUpgraded && card.IsUpgradable) PredictionUtils.UpgradeCard(card);
         card.ApplyCapturedOperationValues(power.CapturedOperationValues);
+        ChaosCompositePredictionState.ApplyGrowth(power, card);
         return predicted;
     }
 
@@ -302,6 +330,10 @@ internal static class ChaosCompositePowerMirror
     {
         if (!BridgeBootstrap.IsReady) throw Unsupported("桥未完成全部初始化，拒绝部分适配预测");
         if (power.Owner?.Player is null) throw Unsupported("复合 Power Owner 不是玩家");
+        var bound = ChaosCompositePredictionState.GetSourceCard(power);
+        if (bound is not null && bound.Owner == power.Owner.Player && !bound.HasBeenRemovedFromState
+            && simulator.State.FindCard(bound) is null)
+            throw Unsupported("复合 Power 绑定了未移除但不在战斗牌堆中的源卡");
         var card = (ChaosCardModel)Source(power, power.Owner.Player).MutablePreview;
         var reason = ChaosCardOnPlayMirror.ValidateCard(card);
         if (reason is not null) throw Unsupported(reason);
@@ -321,6 +353,7 @@ internal static class ChaosCompositePowerMirror
             card.Type == CardType.Power || card.Generated.Operations.Any(op => op.Template is "CL:AfterTurns" or "CL:DieOnUnblockedAttack"), card.ResolvedSpecialXValue, card.ResolvedEnergyXValue,
             card.ResolvedStarXValue, card.CaptureOperationValuesForPower(), context.CardPlay.Target?.CombatId,
             card.RuntimeProfileId, card.EffectiveDefinitionPayload, deckIndex);
+        ChaosCompositePredictionState.BindSource(power, card);
         AssertStartOrder(context.Simulator, power);
         combat.BeginCardPowerApplication(card);
         try
@@ -519,7 +552,7 @@ internal static class ChaosCompositePowerMirror
         if (simulator.HasPendingChoice) { simulator.RejectExecutionContinuation(); return; }
         var state = Read(simulator, power);
         var snapshot = state.Snapshot;
-        var predicted = Source(snapshot, state.OwnerPlayer);
+        var predicted = Source(snapshot, state.OwnerPlayer, state.SourceDeckVersion);
         var card = (ChaosCardModel)predicted.MutablePreview;
         var operations = card.Generated.Operations;
         for (var trigger = 0; trigger < operations.Count; trigger++)
@@ -543,7 +576,16 @@ internal static class ChaosCompositePowerMirror
                 if (count >= ChaosAbilityTriggerLimiter.MaximumActivationsPerEffect) continue;
                 state.Activations[trigger] = count + 1;
                 _triggerDepth++;
-                var increase = Enumerable.Range(0, operations.Count)
+                var boundSource = state.ResolveSource(simulator);
+                if (state.UsesOperationGrowth)
+                {
+                    state.PrepareGrowth();
+                    predicted = Source(snapshot, state.OwnerPlayer,
+                        boundSource is not null ? boundSource.Preview.DeckVersion : state.SourceDeckVersion);
+                    card = (ChaosCardModel)predicted.MutablePreview;
+                    operations = card.Generated.Operations;
+                }
+                var increase = state.UsesOperationGrowth ? -1 : Enumerable.Range(0, operations.Count)
                     .FirstOrDefault(index => ChaosOperationExecutor.RollingGrowthOwner(operations, index) == trigger, -1);
                 var rolling = operations.Select((op, index) => (op, index)).FirstOrDefault(item =>
                     item.op.Template is "N:AllD" or "CL:RollingAllDamage"
@@ -566,7 +608,9 @@ internal static class ChaosCompositePowerMirror
                         IsAutoPlay = true, PlayIndex = 0, PlayCount = 1
                     };
                     if (!ChaosClauseMirror.Execute(simulator, predicted, card, play, trigger, new OperationResolutionState(),
-                        eventCard ?? (sourcePlay is null ? null : simulator.State.FindCard(sourcePlay.Card)), amount, target, powered: false)) return;
+                        eventCard ?? (sourcePlay is null ? null : simulator.State.FindCard(sourcePlay.Card)), amount, target, powered: false,
+                        triggerSourceCard: boundSource, hasTriggerSourceBinding: state.SourceCombatCard is not null,
+                        increaseTriggeredDamage: state.UsesOperationGrowth ? state.IncreaseGrowth : null)) return;
                 }
                 if (rolling.op is not null && increase >= 0)
                     snapshot.RollingDamage = ChaosCompositePower.AdvanceRollingDamage(snapshot.RollingDamage, snapshot.EffectiveOperationAmount(increase, 5));

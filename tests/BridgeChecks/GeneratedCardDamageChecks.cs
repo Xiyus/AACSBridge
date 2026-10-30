@@ -23,6 +23,8 @@ internal static class GeneratedCardDamageChecks
             "recorded 0.3.139/143 damage behavior retains legacy arithmetic");
         check(Equals(identify.Invoke(null, ["017BCF353D96F380D777E96C65A95BEF8E7163587EB596EA8768EB104E91B340"]), true),
             "recorded 0.3.146 damage behavior counts the prefix once");
+        check(Equals(identify.Invoke(null, ["A07507E14A797A541562428ADF643475837B807B7D1E1E34C1423ACE8AA2FEC9"]), true),
+            "recorded 0.3.153 damage behavior keeps generated-card counting independent of operation growth");
         check(identify.Invoke(null, ["unrecognized-behavior"]) is null,
             "unknown damage behavior cannot authorize the generated-card modifier");
         var validate = bridge.GetType("AutoAnthonyCombatSolverBridge.CombatSolver.ChaosCardOnPlayMirror")!
@@ -102,6 +104,16 @@ internal static class GeneratedCardDamageChecks
             var actual = ((decimal Damage, int Hits))resolve.Invoke(null, [context, 5m, 1])!;
             check(actual == (expected, 1),
                 $"generated-card damage root={rootCount} branch={branchCount} prefix={hasPrefix}: expected ({expected}, 1), got {actual}");
+            if (typeof(ChaosCardModel).GetProperty("OperationDamageGrowth") is { } growth)
+            {
+                growth.SetValue(card, new[] { operations.Length - 1, 4, 0, 9 });
+                actual = ((decimal Damage, int Hits))resolve.Invoke(null, [context, 5m, 1])!;
+                check(actual == (expected + 4, 1),
+                    $"only matching operation growth contributes once, prefix={hasPrefix}, root={rootCount}, branch={branchCount}");
+                growth.SetValue(card, new[] { 0, 9 });
+                actual = ((decimal Damage, int Hits))resolve.Invoke(null, [context, 5m, 1])!;
+                check(actual == (expected, 1), "growth on another operation does not affect this damage");
+            }
         }
     }
 }

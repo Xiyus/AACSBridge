@@ -19,13 +19,18 @@ dotnet run --project tests/BridgeChecks -p:SkipModDeploy=true -- `
 The trailing directories resolve runtime dependencies. Original binaries are loaded at runtime;
 publicization only changes compile-time visibility.
 
-The 2026-10-15 suite passes 184 checks against AutoAnthony 0.3.146 and CombatSolver 0.50.1, covering supported/rejected RuntimeSpec shapes, installed
+The 2026-10-30 suite passes 237 checks against AutoAnthony 0.3.153 and CombatSolver 0.50.1, covering supported/rejected RuntimeSpec shapes, installed
 catalog admission, compatibility drift, actual mirror/Harmony registrations, fork isolation,
 continuation fingerprints, post-play movement, temporary-power routing and random transformation routing.
 Generated-card damage checks call the real modifier resolver with root and branch history fixtures:
 zero/one/multiple generated cards, mixed history, no count prefix, and other-player events.
-Recorded legacy/current/unknown method fingerprints also check arithmetic-policy selection;
-these policy checks do not constitute a rerun against old AutoAnthony DLLs.
+Additional checks execute ordinary and triggered operation growth, schema 6 migration and fork isolation,
+explicit host-card binding, ambiguous or removed sources, automatic replay, and the energy-spent modifier exception.
+Actual Harmony patches on native solver methods verify growth-sensitive search fingerprints, continuation stamps,
+and cache invalidation, including whole-card damage and block bonuses.
+The same bridge DLL, compiled against 0.3.153, passes 197 applicable checks when loaded with the archived 0.3.148 DLL.
+Recorded 0.3.139/143/current/unknown method fingerprints also check arithmetic-policy selection;
+the 0.3.139/143 policy checks do not constitute reruns against those older DLLs.
 These checks do not certify every whole-card combination or strict predicted/live combat equivalence.
 
 Set `AA_BRIDGE_AUDIT_PATH` to a JSON output path to write the per-atom inventory after the checks pass.

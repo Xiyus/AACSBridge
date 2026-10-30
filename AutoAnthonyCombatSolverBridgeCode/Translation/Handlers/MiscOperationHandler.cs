@@ -38,8 +38,11 @@ public sealed class MiscOperationHandler : IOperationHandler
                 return;
             }
             case "i_addexhaustedattackdamage":
-                context.Card.ExtraDamage += context.Resolution?.LastExhaustedAttackDamage ?? 0;
+            {
+                var source = ChaosGrowthSupport.UsesOperationGrowth ? CombatSourceCardResolver.Resolve(context) : context.Card;
+                if (source is not null) source.ExtraDamage += context.Resolution?.LastExhaustedAttackDamage ?? 0;
                 return;
+            }
             case "i_transform":
             case "d_transformstatusestofuel":
             {

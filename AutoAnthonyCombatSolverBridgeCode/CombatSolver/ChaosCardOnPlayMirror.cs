@@ -108,7 +108,9 @@ internal static class ChaosCardOnPlayMirror
                 continue;
             }
             // 校验层已保证只剩可执行操作；这里防御性地重复 Play 的元数据跳过规则
-            if (operation.Scope is OperationScope.Modifier or OperationScope.AbilityTrigger)
+            if (operation.Scope == OperationScope.AbilityTrigger
+                || operation.Scope == OperationScope.Modifier
+                    && !(ChaosGrowthSupport.UsesOperationGrowth && operation.Template == "CL:IncreaseRollingDamage"))
                 continue;
             if (operation.Scope == OperationScope.AbilityRule && ChaosOperationExecutor.RequiresCompositePower(operation))
                 continue;
@@ -142,6 +144,11 @@ internal static class ChaosCardOnPlayMirror
                 return false;
             }
             if (!DependencyResolver.Matches(operationContext) || DependencyResolver.Multiplier(operationContext) <= 0) continue;
+            if (ChaosGrowthSupport.UsesOperationGrowth && operation.Template == "CL:IncreaseRollingDamage")
+            {
+                ChaosGrowthSupport.ExecuteGrowth(operationContext);
+                continue;
+            }
             if (SelectionEffectResolver.TryExecute(operationContext))
             {
                 if (context.Simulator.HasPendingChoice)
