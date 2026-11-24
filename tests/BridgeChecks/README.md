@@ -11,7 +11,7 @@ dotnet run --project tests/BridgeChecks -p:SkipModDeploy=true -- `
   '<game>/data_sts2_windows_x86_64' `
   '<AutoAnthony DLL directory>' `
   '<CombatSolver DLL directory>' `
-  '<RitsuLib>/compat/0.111.0' `
+  '<RitsuLib>/compat/0.113.0' `
   '<RitsuLib>/shared' `
   '<RitsuLib>'
 ```
@@ -19,7 +19,9 @@ dotnet run --project tests/BridgeChecks -p:SkipModDeploy=true -- `
 The trailing directories resolve runtime dependencies. Original binaries are loaded at runtime;
 publicization only changes compile-time visibility.
 
-The 2026-10-30 suite passes 237 checks against AutoAnthony 0.3.153 and CombatSolver 0.50.1, covering supported/rejected RuntimeSpec shapes, installed
+The November 2026 release passed 487 checks. The suite also exercises Fool arrows, Aim, melodies, costs, card choices, native pile operations, schema 8 and pending post-play state across forks. Use the game 0.113.1, AutoAnthony 0.3.165 and CombatSolver 0.51.9 binaries for the current release.
+
+The 2026-10-30 release passed 237 checks against AutoAnthony 0.3.153 and CombatSolver 0.50.1, covering supported/rejected RuntimeSpec shapes, installed
 catalog admission, compatibility drift, actual mirror/Harmony registrations, fork isolation,
 continuation fingerprints, post-play movement, temporary-power routing and random transformation routing.
 Generated-card damage checks call the real modifier resolver with root and branch history fixtures:
@@ -34,7 +36,7 @@ the 0.3.139/143 policy checks do not constitute reruns against those older DLLs.
 These checks do not certify every whole-card combination or strict predicted/live combat equivalence.
 
 Set `AA_BRIDGE_AUDIT_PATH` to a JSON output path to write the per-atom inventory after the checks pass.
-The installed catalog exposes 467 atoms: 440 singleton operations are admitted. `--audit-only`
+The 0.3.165 catalog contains 544 catalog entries across six characters. `--audit-only`
 skips the tests and checks structural atoms with their necessary companions separately.
 Do not interpret admission counts as combat-equivalence coverage.
 

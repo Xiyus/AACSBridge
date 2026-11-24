@@ -47,11 +47,23 @@ internal static class ChaosChoiceEffectsPatch
             return false;
         }
         var source = simulator.State.GetPlayerCombatState(card.Owner).GetCardPile(choice.SourcePile);
+        if (card.Generated.Operations[index].RuntimeSpec is { Opcode: "fool_action" } spec && FoolPileChoices.IsSelection(spec.Variant))
+        {
+            simulator.AcknowledgeExecutionDispatch();
+            var binding = simulator.StateStore.Get(playedCard.Original, static () => new ChaosCardSlotMirror.BindingState());
+            __result = FoolPileChoices.Apply(simulator, card, spec.Variant, choice,
+                binding.Resolution ?? throw new InvalidOperationException("愚者选牌缺少结算上下文"));
+            return false;
+        }
         if (source is not null && simulator.StateStore.TryGetReadOnly<ChaosCardSlotMirror.BindingState>(playedCard.Original, out var currentBinding)
             && currentBinding?.Resolution is { } resolution)
         {
             var records = choice.Cards.Select(token => CardChoiceSupport.Find(source.Cards, token)).ToList();
-            if (choice.Effect == PlanChoiceEffect.Exhaust) resolution.ExhaustedByCard.AddRange(records);
+            if (choice.Effect == PlanChoiceEffect.Exhaust)
+            {
+                resolution.ExhaustedByCard.AddRange(records);
+                if (records.Count > 0) resolution.ExhaustedByOperation[index] = records.ToList();
+            }
             if (choice.Effect == PlanChoiceEffect.Discard) resolution.DiscardedByCard.AddRange(records);
             if (choice.Effect is PlanChoiceEffect.MoveToHand or PlanChoiceEffect.MoveToDrawTop) resolution.LastMovedCard = records.FirstOrDefault();
         }

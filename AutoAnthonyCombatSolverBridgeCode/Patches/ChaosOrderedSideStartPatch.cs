@@ -42,7 +42,6 @@ internal static class ChaosOrderedSideStartPatch
                         if (simulator.HasPendingChoice) break;
                     }
                     break;
-                case PrepTimePower: combat.Apply<VigorPower>(owner, amount, owner); break;
                 case ReflectPower: combat.SetAmount<ReflectPower>(owner, amount - 1); break;
                 case ShadowStepPower:
                     combat.Apply<DoubleDamagePower>(owner, amount, owner); combat.SetAmount<ShadowStepPower>(owner, 0); break;

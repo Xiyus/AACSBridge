@@ -11,7 +11,7 @@ using MegaCrit.Sts2.Core.Models.Powers;
 namespace AutoAnthonyCombatSolverBridge.Translation.Handlers;
 
 /// <summary>
-/// apply_power 的精确镜像（0.2.0：20 个 variant）。
+/// apply_power 的精确镜像，包含愚者能力。
 /// 复刻 ChaosOperationExecutor 的两条分派路径：
 ///  1. TryExecuteStructuredSelfPower（优先）：target=self + 自增益路由 → PowerCmd.Apply&lt;X&gt;(owner, ±amount)
 ///  2. 敌方分派：vulnerable/weak/strength_loss/strength_loss_this_turn/strength_gain
@@ -26,7 +26,7 @@ namespace AutoAnthonyCombatSolverBridge.Translation.Handlers;
 /// </summary>
 public sealed class PowerHandler : IOperationHandler
 {
-    public string Describe => "apply_power(20 variant)：ApplyPowerFromSource 精确镜像";
+    public string Describe => "apply_power：ApplyPowerFromSource 精确镜像";
 
     /// <summary>自增益路由：variant → (Power 类型, 数值符号)。特殊路由（retain/blur/per_target）单独处理。</summary>
     private static readonly Dictionary<string, (Type PowerType, int Sign)> SelfRoutes = new()
@@ -45,6 +45,15 @@ public sealed class PowerHandler : IOperationHandler
         ["vigor"] = (typeof(VigorPower), 1),
         ["strength_loss"] = (typeof(StrengthPower), -1),
         ["strength_loss_this_turn"] = (typeof(ManglePower), 1),
+        ["aim"] = (typeof(AimPower), 1),
+        ["stretch"] = (typeof(StretchPower), 1),
+        ["thorns_this_turn"] = (typeof(ChoBarbsPower), 1),
+        ["encore"] = (typeof(EncorePower), 1),
+        ["ki_verse"] = (typeof(KiVersePower), 1),
+        ["quietus"] = (typeof(QuietusPower), 1),
+        ["honing"] = (typeof(HoningPower), 1),
+        ["serrated_arrows"] = (typeof(SerratedArrowsPower), 1),
+        ["free_card"] = (typeof(FreeCardPower), 1),
     };
 
     public string? ValidateSupport(OperationShape shape)
@@ -64,6 +73,7 @@ public sealed class PowerHandler : IOperationHandler
             ("strength_loss_this_turn", "selected_enemy") => null,
             ("strength_loss_this_turn", "all_enemies") => null,
             ("strength_gain", "selected_enemy") => null,
+            ("dislike_you", "selected_enemy") => null,
             ("vulnerable_double", "selected_enemy") => null,
             ("poison", "selected_enemy") => null,
             ("poison", "all_enemies") => null,
@@ -132,6 +142,10 @@ public sealed class PowerHandler : IOperationHandler
         var amount = context.ExecutableAmount;
         switch (spec.Variant)
         {
+            case "dislike_you":
+                if (context.Target is { } impaledTarget && mirror.Simulator.State.GetCreature(impaledTarget).IsAlive)
+                    PowerApplicationResolver.Apply(effects, typeof(DislikeYouPower), impaledTarget, amount, owner, card);
+                return;
             case "vulnerable_double":
             {
                 // 源码：目标当前易伤 > 0 时施加等量易伤（翻倍）

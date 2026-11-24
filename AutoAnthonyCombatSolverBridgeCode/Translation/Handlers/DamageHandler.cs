@@ -4,6 +4,7 @@ using ChaosCardGenerator;
 using CombatSolver.Engine.InCombat.Simulation;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Creatures;
 using AutoAnthonyCombatSolverBridge.CombatSolver;
 
 // 命名空间说明见 AutoAnthonyFacade.cs：外部类型一律通过文件级 using + 非限定名引用。
@@ -35,6 +36,7 @@ public sealed class DamageHandler : IOperationHandler
             ("selected", "event_enemy") => null,
             ("all", "all_enemies") => null,
             ("random", "random_enemy") => null,
+            ("lowest_hp", "lowest_hp_enemy") => null,
             ("selected_energy_x_hits" or "selected_energy_x_threshold" or "cards_played_combat", "selected_enemy") => null,
             ("random_star_x_hits", "random_enemy") => null,
             _ => $"deal_damage 的 (variant={spec.Variant}, target={spec.Target}) 组合不在支持矩阵",
@@ -68,11 +70,26 @@ public sealed class DamageHandler : IOperationHandler
         // ——含 ExtraDamage 叠加、前缀缩放 baseHits、动态总命中替换、附加命中叠加
         var (finalDamage, resolvedHits) = DamageModifierResolver.Resolve(context, damage, hits);
         hits = resolvedHits;
+        var mirror = context.Mirror;
+        if (card.Generated.Operations.Any(operation => OperationRuntimeSpecCompiler.GetOrCompile(operation).Flags.Contains("grants_shoot_tag"))
+            && spec.Target is "selected_enemy" or "event_enemy" or "lowest_hp_enemy")
+        {
+            var target = ResolveTarget(context);
+            if (target is null) return;
+            var arrowAttack = DamageCmd.Attack(finalDamage).WithHitCount(hits).FromArrow()
+                .FromCard(card, mirror.CardPlay).Targeting(target);
+            var shot = mirror.Simulator.ShootArrowAt(target, card.Owner, mirror.Card, arrowAttack);
+            if (context.Resolution is { } arrowResolution)
+            {
+                arrowResolution.ShotArrow = shot;
+                arrowResolution.LastDamageDealt = 0;
+            }
+            RecordKills(arrowAttack.Results.SelectMany(result => result).ToArray(), context);
+            return;
+        }
         if (hits == 0)
             return;    // 源码语义：零 hits = 成功 no-op，不是失败
         if (context.Resolution is { } local) local.LastDamageDealt = 0;
-
-        var mirror = context.Mirror;
 
         // Power 卡：Unpowered 逐 hit 路径（源码 L1119-1153）
         if (card.Type == CardType.Power || context.IsTriggered && !context.UsePoweredCardDamage)
@@ -101,7 +118,7 @@ public sealed class DamageHandler : IOperationHandler
                 return;
             }
 
-            var powerTarget = context.Target;
+            var powerTarget = ResolveTarget(context);
             if (powerTarget is null)
                 return;    // 源码语义：无目标 = 成功 no-op
             for (var hit = 0; hit < hits; hit++)
@@ -115,9 +132,10 @@ public sealed class DamageHandler : IOperationHandler
         {
             case "selected_enemy":
             case "event_enemy":
+            case "lowest_hp_enemy":
             {
                 // 与源码 state.Target ?? cardPlay.Target 一致（immediate 执行时两者同源）
-                var target = context.Target;
+                var target = ResolveTarget(context);
                 if (target is null)
                     return;    // 源码语义：无目标 = 成功 no-op
                 var attack = DamageCmd.Attack(finalDamage)
@@ -169,6 +187,11 @@ public sealed class DamageHandler : IOperationHandler
                 throw new UnsupportedRuntimeSpecException(spec.Opcode, spec.Variant);
         }
     }
+
+    internal static Creature? ResolveTarget(OperationExecutionContext context) =>
+        context.Shape.Spec.Target == "lowest_hp_enemy"
+            ? context.Mirror.CombatState.HittableEnemies.MinBy(enemy => context.Mirror.Simulator.State.GetCreature(enemy).CurrentHp)
+            : context.Target;
 
     /// <summary>源码 L1171：state.LastAttackKilled |= results.Any(r => r.WasTargetKilled)。</summary>
     private static void RecordKills(IReadOnlyList<global::MegaCrit.Sts2.Core.Entities.Creatures.DamageResult> results,

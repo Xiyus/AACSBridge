@@ -68,10 +68,7 @@ public static class CombatSolverRegistrar
 
         var cs = report.CombatSolver;
         BridgeLog.Info($"CombatSolver 适配面核验：缺失类型 {cs.MissingTypes.Count} 个、缺失成员 {cs.MissingMembers.Count} 个。");
-        BridgeLog.Info("0.6.0 生效范围：受限 Trigger/ChaosCompositePower + 隐藏状态捕获/分支指纹/续接核对；即时牌 + apply_power(20 variant) + Power 卡伤害 + strength_scaled 修饰符 + " +
-                       "牌堆移动 + X 费卡 + 随机目标 + 玩家选牌（exhaust/discard/move 的 selected——" +
-                       "CardChoiceMirrors 登记原生 Effect，求解器展开分支并施加）。" +
-                       "矩阵外的卡（触发器等）保守排除（模拟中不可打），绝不给出错误预测。");
+        BridgeLog.Info("预测镜像已登记。每张生成卡按实际操作组合检查支持范围。");
     }
 
     // --- 具体卡类型枚举 -------------------------------------------------------------------------

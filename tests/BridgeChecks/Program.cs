@@ -68,12 +68,23 @@ void AuditOnly()
             {
                 var trigger = operation with { CardTargetSlot = spec.Trigger.Kind == "self_exhausted" ? "thisCard" : operation.CardTargetSlot };
                 var payoff = new GeneratorOperation("N:B", OperationScope.NonTargeted, "ignored",
-                    new Dictionary<string, int> { ["triggerIndex"] = 0 },
+                    new Dictionary<string, int> { ["triggerIndex"] = trigger.Template == "F:WhenThisDislodgesArrow" ? 1 : 0 },
                     RuntimeSpec: new OperationRuntimeSpec(1, "gain_block", "immediate", "self", "none", "none", "any", [], [new("block", 3)]));
-                var fixture = TestChaosCard.Create([trigger, payoff]);
-                var triggerReason = (string?)validate.Invoke(null, [fixture, 0, trigger]);
-                var payoffReason = (string?)validate.Invoke(null, [fixture, 1, payoff]);
-                if (triggerReason is null && payoffReason is null) { companionReason = null; companionTemplate = payoff.Template; }
+                var linked = new List<GeneratorOperation>();
+                if (trigger.Template == "F:WhenThisDislodgesArrow")
+                {
+                    var dislodge = atoms.First(entry => entry.Template == "F:Dislodge");
+                    linked.Add(new(dislodge.Template, dislodge.Scope, "ignored", new Dictionary<string, int>(),
+                        RuntimeSpec: OperationRuntimeSpecCompiler.GetOrCompile(dislodge)));
+                }
+                linked.Add(trigger);
+                linked.Add(payoff);
+                var fixture = TestChaosCard.Create([.. linked]);
+                if (linked.Select((effect, index) => validate.Invoke(null, [fixture, index, effect])).All(result => result is null))
+                {
+                    companionReason = null;
+                    companionTemplate = string.Join(" + ", linked.Where(effect => effect != trigger).Select(effect => effect.Template));
+                }
             }
         }
         if (companionReason is null) completeShapes++;
@@ -590,20 +601,28 @@ void Run()
     }
     finally { transformHarmony.UnpatchAll(transformHarmony.Id); }
     var poolPatch = assembly.GetType("AutoAnthonyCombatSolverBridge.Patches.ChaosTransformationPoolPatch")!
-        .GetMethod("Prefix", BindingFlags.NonPublic | BindingFlags.Static)!;
-    var nativeTransformFactory = typeof(MegaCrit.Sts2.Core.Factories.CardFactory).GetMethods()
-        .Single(method => method.Name == "CreateRandomCardForTransform" && method.GetParameters().Length == 3);
+        .GetMethod("Postfix", BindingFlags.NonPublic | BindingFlags.Static)!;
+    var transformationPool = randomTransformFactory.DeclaringType!
+        .GetMethod("TransformationOptionPool", BindingFlags.NonPublic | BindingFlags.Static)!;
+    var activePool = typeof(ChaosCardModel).Assembly.GetType("AutoAnthony.Patches.CharacterPoolPatchRouting")!
+        .GetMethod("ActivePoolFor", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
     var activePoolHarmony = new HarmonyLib.Harmony("aa_bridge_active_transformation_pool_contract");
-    activePoolHarmony.Patch(randomTransformFactory, prefix: new HarmonyLib.HarmonyMethod(poolPatch));
-    activePoolHarmony.Patch(nativeTransformFactory, prefix: new HarmonyLib.HarmonyMethod(typeof(TransformFactoryCapture).GetMethod("Prefix")!));
+    activePoolHarmony.Patch(transformationPool,
+        prefix: new HarmonyLib.HarmonyMethod(typeof(TransformFactoryCapture).GetMethod("PoolPrefix")!),
+        postfix: new HarmonyLib.HarmonyMethod(poolPatch));
+    activePoolHarmony.Patch(activePool, prefix: new HarmonyLib.HarmonyMethod(typeof(TransformFactoryCapture).GetMethod("ActivePoolPrefix")!));
     try
     {
-        TransformFactoryCapture.Original = null!;
-        var replacement = randomTransformFactory.Invoke(null, [transformSimulator, transformOriginal, true, selectionRng]);
-        Check(ReferenceEquals(replacement, transformGenerated) && ReferenceEquals(TransformFactoryCapture.Original, transformOriginal),
-            "active-pool adaptation bypasses root cached transformation candidates and invokes native default pool overload");
-        Check(ReferenceEquals(TransformFactoryCapture.Rng, selectionRng) && TransformFactoryCapture.InCombat,
-            "active-pool adaptation preserves selected card, combat flag and branch RNG");
+        TransformFactoryCapture.BasePool = (MegaCrit.Sts2.Core.Models.CardPoolModel)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(
+            typeof(MegaCrit.Sts2.Core.Models.CardPools.NecrobinderCardPool));
+        TransformFactoryCapture.ActivePool = (MegaCrit.Sts2.Core.Models.CardPoolModel)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(
+            typeof(MegaCrit.Sts2.Core.Models.CardPools.ColorlessCardPool));
+        var replacement = transformationPool.Invoke(null, [transformOriginal]);
+        Check(ReferenceEquals(replacement, TransformFactoryCapture.ActivePool)
+            && ReferenceEquals(TransformFactoryCapture.ObservedPool, TransformFactoryCapture.BasePool),
+            "transformation pool selection follows AA active-pool routing inside the solver factory");
+        Check(HarmonyLib.Harmony.GetPatchInfo(randomTransformFactory)?.Prefixes.Any(patch => patch.owner == activePoolHarmony.Id) != true,
+            "active-pool adaptation preserves the solver's captured rules and prediction-owned creation");
     }
     finally { activePoolHarmony.UnpatchAll(activePoolHarmony.Id); }
     var choiceMirror = assembly.GetType("AutoAnthonyCombatSolverBridge.CombatSolver.ChaosCardChoiceMirror")!;
@@ -663,13 +682,16 @@ void Run()
         => (MegaCrit.Sts2.Core.Entities.Cards.CardLocation)resultLocation.Invoke(null,
             [fixture, new MegaCrit.Sts2.Core.Entities.Cards.CardLocation(null!, pile, MegaCrit.Sts2.Core.Entities.Cards.CardPilePosition.Bottom)])!;
     var drawResult = ResolveMovement(drawMovement, MegaCrit.Sts2.Core.Entities.Cards.PileType.Discard);
-    Check(drawResult.pileType == MegaCrit.Sts2.Core.Entities.Cards.PileType.Draw && drawResult.position == MegaCrit.Sts2.Core.Entities.Cards.CardPilePosition.Top,
-        "PutThisOnDraw returns played card to draw top before next-turn draw");
-    Check(ResolveMovement(returnMovement, MegaCrit.Sts2.Core.Entities.Cards.PileType.Discard).pileType == MegaCrit.Sts2.Core.Entities.Cards.PileType.Hand,
-        "return to hand takes precedence over draw movement exactly as AA");
+    var deferredMove = typeof(ChaosCardModel).GetMethod("RequestPostPlayMove", BindingFlags.NonPublic | BindingFlags.Instance) is not null;
+    Check(deferredMove ? drawResult.pileType == MegaCrit.Sts2.Core.Entities.Cards.PileType.Discard
+        : drawResult.pileType == MegaCrit.Sts2.Core.Entities.Cards.PileType.Draw && drawResult.position == MegaCrit.Sts2.Core.Entities.Cards.CardPilePosition.Top,
+        "draw movement respects the installed result-location contract");
+    Check(ResolveMovement(returnMovement, MegaCrit.Sts2.Core.Entities.Cards.PileType.Discard).pileType
+        == (deferredMove ? MegaCrit.Sts2.Core.Entities.Cards.PileType.Discard : MegaCrit.Sts2.Core.Entities.Cards.PileType.Hand),
+        "hand movement respects the installed result-location contract");
     var moveAfterExhaust = typeof(ChaosCardModel).GetField("_postPlayExhaustMovePile", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!;
     Check(ResolveMovement(drawMovement, MegaCrit.Sts2.Core.Entities.Cards.PileType.Exhaust).pileType == MegaCrit.Sts2.Core.Entities.Cards.PileType.Exhaust
-        && Equals(moveAfterExhaust.GetValue(drawMovement), MegaCrit.Sts2.Core.Entities.Cards.PileType.Draw), "exhaust event preserved before draw-top movement");
+        && Equals(moveAfterExhaust.GetValue(drawMovement), deferredMove ? null : (object)MegaCrit.Sts2.Core.Entities.Cards.PileType.Draw), "exhaust event preserved before draw-top movement");
     Check(ResolveMovement(drawMovement, MegaCrit.Sts2.Core.Entities.Cards.PileType.None).pileType == MegaCrit.Sts2.Core.Entities.Cards.PileType.None
         && moveAfterExhaust.GetValue(drawMovement) is null, "none result stays removed and clears stale post-exhaust movement");
     var deathRegistry = solver.GetType("CombatSolver.Engine.InCombat.Mirrors.Hooks.Death.AfterDeathMirrors")!
@@ -703,6 +725,22 @@ void Run()
             "continuation seam patches actual method");
     }
     finally { harmony.UnpatchAll(harmony.Id); }
+    Catalog165Checks.Run(Check);
+    FoolOperationChecks.Run(Check);
+    FoolModifierChecks.Run(Check);
+    FoolRepeatChecks.Run(Check);
+    ChoiceCompatibilityChecks.Run(Check);
+    NativeTurnPhaseChecks.Run(Check);
+    FoolCompositeChecks.Run(Check);
+    FoolPileChecks.Run(Check);
+    FoolPileExecutionChecks.Run(Check);
+    FoolCardEventChecks.Run(Check);
+    PostPlayCloneChecks.Run(Check);
+    PostPlayMovementChecks.Run(Check);
+    FoolCardCostChecks.Run(Check);
+    FoolAutoPlayChecks.Run(Check);
+    FoolArrowChecks.Run(Check);
+    FoolAimChecks.Run(Check);
     if (Environment.GetEnvironmentVariable("AA_BRIDGE_AUDIT_PATH") is { Length: > 0 } auditPath)
     {
         var audit = new { schema = 1, autoAnthonySha256 = Facts(aa).Sha256, combatSolverSha256 = Facts(solver).Sha256,
@@ -724,6 +762,12 @@ sealed class TestChaosCard : ChaosCardModel
     public static TestChaosCard Create(GeneratorOperation[] operations)
     {
         var card = (TestChaosCard)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(TestChaosCard));
+        // A real CardModel initializes both sets before the solver captures keywords or forks a card.
+        foreach (var name in new[] { "_keywordsAddedFromOutside", "_keywordsRemovedFromOutside" })
+        {
+            var field = typeof(MegaCrit.Sts2.Core.Models.CardModel).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
+            field?.SetValue(card, Activator.CreateInstance(field.FieldType));
+        }
         var generated = new GeneratedCard(1, GeneratedCardType.Skill, TargetMode.Other,
             GeneratedRarity.Common, "unused", [], operations);
         card._fixture = new(0, generated, "", "", "", "", "",
@@ -746,6 +790,14 @@ static class PowerRoutingCapture
 
 static class TransformFactoryCapture
 {
+    public static MegaCrit.Sts2.Core.Models.CardPoolModel BasePool = null!;
+    public static MegaCrit.Sts2.Core.Models.CardPoolModel ActivePool = null!;
+    public static MegaCrit.Sts2.Core.Models.CardPoolModel ObservedPool = null!;
+    public static bool PoolPrefix(ref MegaCrit.Sts2.Core.Models.CardPoolModel __result)
+    { __result = BasePool; return false; }
+    public static bool ActivePoolPrefix(MegaCrit.Sts2.Core.Models.CardPoolModel pool,
+        ref MegaCrit.Sts2.Core.Models.CardPoolModel __result)
+    { ObservedPool = pool; __result = ActivePool; return false; }
     public static MegaCrit.Sts2.Core.Models.CardModel Replacement = null!;
     public static MegaCrit.Sts2.Core.Models.CardModel Original = null!;
     public static MegaCrit.Sts2.Core.Random.Rng Rng = null!;

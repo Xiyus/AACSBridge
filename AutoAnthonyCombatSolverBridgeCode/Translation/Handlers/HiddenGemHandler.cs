@@ -1,3 +1,4 @@
+using CombatSolver.Engine.InCombat.Simulation;
 using AutoAnthonyCombatSolverBridge.Translation;
 using MegaCrit.Sts2.Core.Entities.Cards;
 
@@ -35,7 +36,7 @@ public sealed class HiddenGemHandler : IOperationHandler
     {
         var drawPile = context.Mirror.OwnerState.DrawPile.Cards;
         var candidates = drawPile.Where(candidate =>
-                !candidate.Preview.Keywords.Contains(CardKeyword.Unplayable)
+                !candidate.HasKeyword(context.Mirror.Simulator.State, CardKeyword.Unplayable)
                 && candidate.Preview.Type is not (CardType.Status or CardType.Curse)
                 && candidate.Preview.GetEnchantedReplayCount() < 1)
             .ToList();

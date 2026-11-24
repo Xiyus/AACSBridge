@@ -16,7 +16,12 @@ internal static class ChaosCardExhaustMirror
         operation.CardTargetSlot == "thisCard" && operation.RuntimeSpec?.Trigger?.Kind == "self_exhausted";
     internal static bool IsLifecycleTrigger(GeneratorOperation operation) => IsTrigger(operation)
         || operation.RuntimeSpec?.Trigger?.Kind == "turn_end_if_self_in_exhaust"
-        || operation.Template == "R:AtTurnStartIfInExhaust";
+        || operation.Template == "R:AtTurnStartIfInExhaust" || IsFoolLifecycleTrigger(operation);
+
+    internal static bool IsFoolLifecycleTrigger(GeneratorOperation operation) =>
+        (operation.Template, operation.RuntimeSpec?.Trigger?.Kind) is
+            ("F:WhileDiscardArrowShot", "arrow_shot_if_self_in_discard")
+            or ("F:WhenThisDislodgesArrow", "this_card_dislodges_arrow");
 
     internal static string? Validate(ChaosCardModel card, int triggerIndex)
     {
@@ -26,6 +31,9 @@ internal static class ChaosCardExhaustMirror
             || trigger.Parameters.ContainsKey("triggerIndex") || spec?.Opcode != "trigger"
             || spec.Condition is not null || spec.Trigger is not { Lifetime: "immediate", ThresholdSlot: null, DurationSlot: null })
             return "本卡消耗触发器形状未适配";
+        var foolLifecycle = IsFoolLifecycleTrigger(trigger);
+        if (foolLifecycle && (trigger.CardTargetSlot is not null || spec.Variant != "event" || spec.Target != "self"))
+            return "本卡箭事件触发器形状未适配";
         var hasPayload = false;
         for (var index = triggerIndex + 1; index < card.Generated.Operations.Count; index++)
         {
@@ -35,6 +43,12 @@ internal static class ChaosCardExhaustMirror
             if (effect.Scope is OperationScope.AbilityTrigger or OperationScope.ConditionalTrigger or OperationScope.AbilityRule)
                 return "本卡消耗收益含嵌套操作或事件卡槽";
             var payload = ChaosOperationExecutor.EffectiveRuntimeSpec(card, index);
+            // Arrow hooks cannot suspend an in-flight native shot/dislodge. These replay operations are
+            // also deliberately skipped by the shared clause executor, so never admit them here.
+            if (foolLifecycle && (effect.Template is "D:ReplayEventCard" or "I:ReplayAttack"
+                || ChaosCardChoiceMirror.IsSupportedSelection(payload)
+                || effect.CardTargetSlot is { } slot && ChaosOperationExecutor.CardSelectorForSlot(card.Generated.Operations, slot) is not null))
+                return "本卡箭事件收益不支持需暂停的选牌或重放";
             var reason = ChaosTriggerPolicy.ValidatePayload(payload);
             if (reason is not null) return reason;
             if (effect.Scope == OperationScope.Modifier || ChaosCardChoiceMirror.IsSupportedSelection(payload)) continue;

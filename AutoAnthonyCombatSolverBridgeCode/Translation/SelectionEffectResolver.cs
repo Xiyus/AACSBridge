@@ -15,11 +15,11 @@ internal static class SelectionEffectResolver
         switch (context.Shape.Spec.Variant)
         {
             case "ncr_addvoidtoselectedhandcard":
-                if (selected.FirstOrDefault() is { } ethereal && !ethereal.Preview.Keywords.Contains(CardKeyword.Ethereal))
+                if (selected.FirstOrDefault() is { } ethereal && !ethereal.HasKeyword(simulator.State, CardKeyword.Ethereal))
                     ethereal.MutablePreview.AddKeyword(CardKeyword.Ethereal);
                 return true;
             case "ncr_addretaintoselectedhandcard":
-                if (selected.FirstOrDefault() is { } retained && !retained.Preview.Keywords.Contains(CardKeyword.Retain))
+                if (selected.FirstOrDefault() is { } retained && !retained.HasKeyword(simulator.State, CardKeyword.Retain))
                     retained.MutablePreview.AddKeyword(CardKeyword.Retain);
                 return true;
             case "r_putselectedhandcardsondraw":

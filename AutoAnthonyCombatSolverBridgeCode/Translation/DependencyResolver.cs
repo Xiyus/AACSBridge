@@ -66,8 +66,11 @@ internal static class DependencyResolver
 
     internal static int ModifierMultiplier(OperationExecutionContext context, int index)
     {
-        var prefix = Prefix(context.Card, index);
         var operation = context.Card.Generated.Operations[index];
+        if (operation.Parameters.TryGetValue("triggerIndex", out var trigger) && trigger >= 0 && trigger < index
+            && FoolRepeatResolver.IsOperation(context.Card.Generated.Operations[trigger]))
+            return FoolRepeatResolver.Count(context.Card, trigger, context.Mirror, context.Resolution ?? new());
+        var prefix = Prefix(context.Card, index);
         if (prefix is null || !CardEffectRules.IsMultiplicativeDependencyPrefix(prefix)
             || !(CardEffectRules.IsRepeatableDependencyModifier(operation) || CardEffectRules.IsDependencyCountRepeatModifier(operation))) return 1;
         return Math.Max(0, Multiplier(context, index));

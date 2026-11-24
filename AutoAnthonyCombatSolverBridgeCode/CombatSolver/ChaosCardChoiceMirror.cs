@@ -8,6 +8,7 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Extensions;
 using MegaCrit.Sts2.Core.Models.CardPools;
 using global::CombatSolver.Engine.InCombat.Extensions;
+using AutoAnthonyCombatSolverBridge.Translation;
 
 // 命名空间说明见 AutoAnthonyFacade.cs：文件级 using 从全局解析，外部 CombatSolver 命名空间
 // （CardChoiceSpec/PlanChoiceEffect/PlanCardChoice）不受本文件所在子命名空间遮蔽。
@@ -30,7 +31,7 @@ internal static class ChaosCardChoiceMirror
     public static CardChoiceSpec? BuildSpec(CombatPredictionSimulator simulator, PredictedCard playedCard, ChaosCardModel card)
         => null; // Choices now execute in operation order inside OnPlay.
 
-    internal static CardChoiceSpec? BuildOperationSpec(CombatPredictionSimulator simulator, PredictedCard playedCard, ChaosCardModel card, int operationIndex, int? amountOverride = null)
+    internal static CardChoiceSpec? BuildOperationSpec(CombatPredictionSimulator simulator, PredictedCard playedCard, ChaosCardModel card, int operationIndex, int? amountOverride = null, OperationResolutionState? resolution = null)
     {
         var operations = card.Generated.Operations;
         for (var index = 0; index < operations.Count; index++)
@@ -55,6 +56,8 @@ internal static class ChaosCardChoiceMirror
             if (card.Type != CardType.Power)
                 amount += card.CapturedExternalDamageBonus(index);
             if (amountOverride is { } resolvedAmount) amount = resolvedAmount;
+            if (spec.Opcode == "fool_action" && FoolPileChoices.IsSelection(spec.Variant))
+                return FoolPileChoices.Build(simulator, card, spec.Variant, amount, resolution ?? throw new InvalidOperationException("缺少愚者选牌上下文"));
 
             switch ((spec.Opcode, spec.Variant, spec.SourceZone, spec.DestinationZone))
             {
@@ -77,10 +80,10 @@ internal static class ChaosCardChoiceMirror
                         owner.Hand.Cards.Where(candidate => candidate.Preview.Type == CardType.Skill && !candidate.Preview.IsSlyThisTurn).ToList());
                 case ("template_self_action", "ncr_addvoidtoselectedhandcard", "none", "none"):
                     return NativeSpec(PlanChoiceEffect.ApplyEthereal, PileType.Hand, 1,
-                        owner.Hand.Cards.Where(candidate => !candidate.Preview.Keywords.Contains(CardKeyword.Ethereal)).ToList());
+                        owner.Hand.Cards.Where(candidate => !candidate.HasKeyword(simulator.State, CardKeyword.Ethereal)).ToList());
                 case ("template_self_action", "ncr_addretaintoselectedhandcard", "none", "none"):
                     return NativeSpec(PlanChoiceEffect.ApplyRetain, PileType.Hand, 1,
-                        owner.Hand.Cards.Where(candidate => !candidate.Preview.Keywords.Contains(CardKeyword.Retain)).ToList());
+                        owner.Hand.Cards.Where(candidate => !candidate.HasKeyword(simulator.State, CardKeyword.Retain)).ToList());
                 case ("template_independent_action", "cl_putselectedhandcardondrawtop", "none", "none"):
                     return NativeSpec(PlanChoiceEffect.MoveToDrawTop, PileType.Hand, 1, owner.Hand.Cards);
                 case ("template_independent_action", "i_copyselectedcardnextturn", "none", "none"):
@@ -90,7 +93,7 @@ internal static class ChaosCardChoiceMirror
                 case ("template_self_action", "r_playselectedskillmultipletimes", "none", "none"):
                     return ChaosOperationExecutor.ExecutableOperationCount(operation, amount) == 0 ? null : NativeSpec(
                         PlanChoiceEffect.AutoPlayRepeated, PileType.Hand, 1, owner.Hand.Cards.Where(candidate =>
-                            candidate.Preview.Type == CardType.Skill && !candidate.Preview.Keywords.Contains(CardKeyword.Unplayable)).ToList());
+                            candidate.Preview.Type == CardType.Skill && !candidate.HasKeyword(simulator.State, CardKeyword.Unplayable)).ToList());
                 case ("exhaust_card", "selected", "hand", "none"):
                 case ("exhaust_card", "referenced", "none", "none"):
                 case ("exhaust_card", "referenced", "hand", "none"):
@@ -170,7 +173,8 @@ internal static class ChaosCardChoiceMirror
                     // 镜像：分支 RNG 生成候选 → GenerateToHand 选择
                     var candidateCount = ChaosOperationExecutor.GeneratedCardChoiceCandidateCount(card.OperationAmount(index));
                     if (candidateCount == 0) return null;
-                    var constraint = card.Owner.RunState.CardMultiplayerConstraint;
+                    var combat = (SimulatedCombatState)simulator.State.CombatState;
+                    var constraint = combat.CardMultiplayerConstraint;
                     IEnumerable<CardModel> pool = spec.Variant switch
                     {
                         "random_colorless" => ModelDb.CardPool<ColorlessCardPool>().GetUnlockedCards(card.Owner.UnlockState, constraint),
@@ -181,7 +185,7 @@ internal static class ChaosCardChoiceMirror
                         _ => card.Owner.Character.CardPool.GetUnlockedCards(card.Owner.UnlockState, constraint),
                     };
                     var generated = pool.Where(ChaosOperationExecutor.CanBeRandomlyGeneratedInCombat)
-                        .GetDistinctForCombat(card.Owner, candidateCount, simulator.Rng.CombatCardGeneration, constraint);
+                        .GetDistinctForCombat(card.Owner, candidateCount, simulator.Rng.CombatCardGeneration, constraint, combat.Rules);
                     var options = generated.ToList();
                     if (options.Count == 0) return null;
                     if (ChaosOperationExecutor.GeneratedCardsAreUpgraded(card, index))
@@ -269,6 +273,7 @@ internal static class ChaosCardChoiceMirror
     internal static bool IsSupportedSelection(OperationRuntimeSpec spec)
         => (spec.Opcode, spec.Variant, spec.SourceZone, spec.DestinationZone) switch
         {
+            ("fool_action", var variant, "none", "none") when spec.Target == "self" && spec.CardFilter == "any" && FoolPileChoices.IsSelection(variant) => true,
             ("exhaust_card", "selected", "hand", "none") => true,
             ("exhaust_card", "referenced", "none", "none") => true,
             ("exhaust_card", "referenced", "hand", "none") => true,

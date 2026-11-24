@@ -38,7 +38,7 @@ internal static class CardGrowthStateChecks
         string Stamp()
         {
             var text = new StringBuilder();
-            append.Invoke(null, [text, card, false]);
+            append.Invoke(null, append.GetParameters().Length == 4 ? [text, card, false, null] : [text, card, false]);
             return text.ToString();
         }
         growth?.SetValue(card, Array.Empty<int>());
@@ -66,6 +66,27 @@ internal static class CardGrowthStateChecks
             check(!Equals(damageFingerprint, Fingerprint()) && damageStamp != Stamp(),
                 "host-card block growth is distinguished from damage growth");
             card.ExtraDamage = card.ExtraBlock = 0;
+            var aim = typeof(ChaosCardModel).GetProperty("ExtraAim");
+            if (aim is not null)
+            {
+                aim.SetValue(card, 2);
+                check(!Equals(originalFingerprint, Fingerprint()) && originalStamp != Stamp(),
+                    "host aim growth changes the search key and continuation stamp");
+                aim.SetValue(card, 0);
+                var replace = typeof(ChaosCardModel).GetMethod("SetPostPlayTransformation", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                replace.Invoke(card, [System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(MegaCrit.Sts2.Core.Models.Cards.Sadness))]);
+                check(!Equals(originalFingerprint, Fingerprint()) && originalStamp != Stamp(),
+                    "pending Sadness transformation changes search and continuation");
+                replace.Invoke(card, [null]);
+                foreach (var name in new[] { "_requestedPostPlayPile", "_postPlayExhaustMovePile" })
+                {
+                    var field = typeof(ChaosCardModel).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
+                    field.SetValue(card, MegaCrit.Sts2.Core.Entities.Cards.PileType.Draw);
+                    check(!Equals(originalFingerprint, Fingerprint()) && originalStamp != Stamp(),
+                        "pending movement changes search and continuation: " + name);
+                    field.SetValue(card, null);
+                }
+            }
             if (growth is not null)
             {
                 growth.SetValue(card, new[] { 0, 3, 2, 5 });

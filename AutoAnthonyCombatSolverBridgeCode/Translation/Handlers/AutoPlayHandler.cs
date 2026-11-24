@@ -14,7 +14,8 @@ public sealed class AutoPlayHandler : IOperationHandler
         "i_playtopxcards" or "i_playtopcardandexhaust" or "i_playthiscard" or "r_playthiscard"
         or "i_autoplayrandomattackfromhand" or "d_autoplayrandomattackfromdraw" or "i_playatrandomenemy"
         or "i_playexhaustedshivsattarget" or "r_playselectedskillmultipletimes" or "cl_proxyatomic_catastrophe"
-        or "cl_proxyatomic_beatdown" or "i_proxyatomic_eidolon" or "cl_playtopdrawcard" ? null : "自动出牌形状未适配";
+        or "cl_proxyatomic_beatdown" or "i_proxyatomic_eidolon" or "cl_playtopdrawcard"
+        or "playmelodycards" or "playcheapest" ? null : "自动出牌形状未适配";
 
     internal static PredictedCard? LiveSource(OperationExecutionContext context)
     {
@@ -40,10 +41,38 @@ public sealed class AutoPlayHandler : IOperationHandler
         var owner = context.Card.Owner;
         var player = context.Mirror.OwnerState;
         var variant = context.Shape.Spec.Variant;
+        if (variant is "playmelodycards" or "playcheapest")
+        {
+            var tags = variant == "playmelodycards"
+                ? ChaosCardGenerator.FoolMelodySubset.Tags(context.Shape.Spec.Values.Single(value => value.Id == "melody_mask").BaseValue)
+                    .Select(tag => tag switch
+                    {
+                        ChaosCardGenerator.CardTag.Wah => CardTag.Wah,
+                        ChaosCardGenerator.CardTag.Cho => CardTag.Cho,
+                        _ => CardTag.Ki
+                    }).ToArray()
+                : [];
+            // Native snapshots the hand before playing and takes the cheapest count
+            // before excluding itself. X/negative costs use the card value, not energy spent.
+            var cards = (variant == "playmelodycards"
+                    ? player.Hand.Cards.Where(card => card.Preview.Tags.Any(tags.Contains))
+                    : player.Hand.Cards.OrderBy(card => card.GetEnergyCostValueWithModifiers(simulator)).Take(Math.Max(0, context.ExecutableAmount)))
+                .Where(card => !ReferenceEquals(card.Preview, context.Card)).ToArray();
+            foreach (var card in cards)
+            {
+                if (simulator.IsOverOrEnding) break;
+                if (!player.Hand.Cards.Contains(card)) continue;
+                Play(card);
+                // The enclosing operation mirror rejects a partial continuation and
+                // replays the whole action after a nested choice, preserving the tail.
+                if (simulator.HasPendingChoice) break;
+            }
+            return;
+        }
         if (variant == "i_proxyatomic_eidolon")
         {
-            foreach (var card in player.ExhaustPile.Cards.Where(card => card.Preview.Keywords.Contains(CardKeyword.Ethereal)
-                         && !card.Preview.Keywords.Contains(CardKeyword.Unplayable)).ToArray())
+            foreach (var card in player.ExhaustPile.Cards.Where(card => card.HasKeyword(simulator.State, CardKeyword.Ethereal)
+                         && !card.HasKeyword(simulator.State, CardKeyword.Unplayable)).ToArray())
             {
                 Play(card);
                 if (simulator.HasPendingChoice) break;
@@ -53,8 +82,8 @@ public sealed class AutoPlayHandler : IOperationHandler
         if (variant == "cl_proxyatomic_beatdown")
         {
             var attacks = player.DiscardPile.Cards.Where(card => card.Preview.Type == CardType.Attack
-                    && !card.Preview.Keywords.Contains(CardKeyword.Unplayable)).ToList()
-                .StableShuffle(context.Mirror.Rng.Shuffle).Take(Math.Max(1, context.Card.OperationAmount(context.Shape.OperationIndex))).ToArray();
+                    && !card.HasKeyword(simulator.State, CardKeyword.Unplayable)).ToList()
+                .StableShuffle(context.Mirror.Rng.CombatCardSelection).Take(Math.Max(1, context.Card.OperationAmount(context.Shape.OperationIndex))).ToArray();
             foreach (var card in attacks)
             {
                 if (simulator.IsOverOrEnding) break;
@@ -72,8 +101,8 @@ public sealed class AutoPlayHandler : IOperationHandler
             {
                 var draw = player.DrawPile.Cards.ToList();
                 if (draw.Count == 0) break;
-                var playable = draw.Where(card => !card.Preview.Keywords.Contains(CardKeyword.Unplayable)).ToList();
-                var selected = (playable.Count > 0 ? playable : draw).StableShuffle(context.Mirror.Rng.Shuffle).FirstOrDefault();
+                var playable = draw.Where(card => !card.HasKeyword(simulator.State, CardKeyword.Unplayable)).ToList();
+                var selected = (playable.Count > 0 ? playable : draw).StableShuffle(context.Mirror.Rng.CombatCardSelection).FirstOrDefault();
                 if (selected is null) break;
                 var target = selected.Preview.TargetType == TargetType.AnyEnemy
                     ? context.Mirror.Rng.CombatTargets.NextItem(context.Mirror.CombatState.HittableEnemies) : null;
@@ -137,7 +166,7 @@ public sealed class AutoPlayHandler : IOperationHandler
             if (simulator.IsOverOrEnding) break;
             var pile = variant == "d_autoplayrandomattackfromdraw" ? player.DrawPile : player.Hand;
             var candidates = pile.Cards.Where(card => card.Preview.Type == CardType.Attack
-                && !card.Preview.Keywords.Contains(CardKeyword.Unplayable) && !played.Contains(card.Original)).ToList();
+                && !card.HasKeyword(simulator.State, CardKeyword.Unplayable) && !played.Contains(card.Original)).ToList();
             var selected = variant == "d_autoplayrandomattackfromdraw"
                 ? context.Mirror.Rng.CombatCardSelection.NextItem(candidates) : context.Mirror.Rng.Shuffle.NextItem(candidates);
             if (selected is null) break;

@@ -1,4 +1,5 @@
 using AutoAnthony;
+using AutoAnthonyCombatSolverBridge.Translation;
 using CombatSolver;
 using CombatSolver.Engine.Common;
 using CombatSolver.Engine.InCombat.Mirrors.Hooks.Card;
@@ -15,13 +16,21 @@ internal static class ChaosCardPassiveMirror
         or "NCR:CostDownPerVoidPlayed" or "NCR:CostDownWhenCreatureDies" or "NCR:WheneverCreatureDies"
         or "D:CostDownWhenStatusGenerated" or "D:WheneverStatusGenerated" or "NCR:SetCostZeroIfOstyAttacked"
         or "NCR:ReturnFromDiscardOnHighCostPlay" or "NCR:WheneverHighCostCardPlayed" or "R:ReturnAfterSkillsPlayed"
-        or "C:whileInCombat" or "C:whileInCombatSkillCostReduction" or "R:ReturnThisToHand" or "R:PutThisOnDraw"
-        or "R:AtTurnEndWhenTopOfDraw" or "R:PlayAtTurnEndIfTopOfDraw" or "CL:ReturnThisToHand";
+        or "C:whileInCombat" or "C:whileInCombatSkillCostReduction" or "F:CostPerMelody" or "F:CostIfWahKi"
+        or "R:AtTurnEndWhenTopOfDraw" or "R:PlayAtTurnEndIfTopOfDraw" or "CL:ReturnThisToHand"
+        || !PostPlayMoveResolver.UsesDeferredMoves && template is "R:ReturnThisToHand" or "R:PutThisOnDraw";
     internal static bool ReturnsNextTurn(ChaosCardModel card) => card.Generated.Operations.Any(op => op.Template == "CL:ReturnThisToHand");
 
     internal static CardLocation ResultLocation(ChaosCardModel card, CardLocation location)
     {
         card._postPlayExhaustMovePile = null;
+        if (PostPlayMoveResolver.UsesDeferredMoves)
+        {
+            PostPlayMoveResolver.Reset(card);
+            if (location.pileType == PileType.Discard && card.Generated.Operations.Any(op => op.Template == "F:TransformThisToSadness"))
+                location.pileType = PileType.Hand;
+            return location;
+        }
         var destination = card.Generated.Operations.Any(op => op.Template == "R:ReturnThisToHand") ? PileType.Hand
             : card.Generated.Operations.Any(op => op.Template == "R:PutThisOnDraw") ? PileType.Draw : (PileType?)null;
         if (location.pileType == PileType.Exhaust) card._postPlayExhaustMovePile = destination;
@@ -35,14 +44,6 @@ internal static class ChaosCardPassiveMirror
 
     internal static void Entered(CombatPredictionSimulator simulator, PredictedCard predicted)
     {
-        var current = (SimulatedCombatState)simulator.State.CombatState;
-        if (predicted.Preview.Tags.Contains(CardTag.Shiv))
-            foreach (var power in current.EffectivePowers().OfType<ChaosCompositePower>())
-            {
-                var state = ChaosCompositePowerMirror.Read(simulator, power);
-                if (predicted.Preview.Owner == state.OwnerPlayer && state.Snapshot.HasRule("derivative_retain"))
-                    predicted.MutablePreview.AddKeyword(CardKeyword.Retain);
-            }
         if (predicted.Preview is not ChaosCardModel || predicted.Preview.IsClone) return;
         var card = (ChaosCardModel)predicted.MutablePreview;
         var combat = (SimulatedCombatState)simulator.State.CombatState;
@@ -63,6 +64,9 @@ internal static class ChaosCardPassiveMirror
     }
     internal static void Register<T>() where T : ChaosCardModel
     {
+        FoolCardEvents.Register<T>();
+        ModifyEnergyCostInCombatMirrors.Registry.Register<T>(FoolCardCostMirror.Modify);
+        Patches.ChaosReturningCardExecutionPatch.Register<T>();
         AfterCardExhaustedMirrors.Registry.Register<T>((card, context) =>
         {
             if (context.Card.References(card)) ExhaustMove(context.Simulator, context.Card, context.CausedByEthereal);
@@ -100,7 +104,7 @@ internal static class ChaosCardPassiveMirror
             var predicted = c.State.FindCard(card);
             if (predicted is null) return;
             var preview = (ChaosCardModel)predicted.MutablePreview;
-            if (c.PreviewCard.Keywords.Contains(CardKeyword.Ethereal))
+            if (c.Card.HasKeyword(c.State, CardKeyword.Ethereal))
             {
                 var reduction = Total(preview, "NCR:CostDownPerVoidPlayed");
                 if (reduction > 0) preview.EnergyCost.AddThisCombat(-reduction);
@@ -129,6 +133,7 @@ internal static class ChaosCardPassiveMirror
         AfterCardPlayedMirrors.LateRegistry.Register<T>((card, c) =>
         {
             if (c.PreviewCard.Owner != card.Owner || c.State.FindCard(card) is not { } predicted) return;
+            PostPlayMoveResolver.Apply(c.Simulator, predicted, c.CardPlay);
             var preview = (ChaosCardModel)predicted.MutablePreview;
             var operations = preview.Generated.Operations;
             var index = operations.ToList().FindIndex(op => op.Template == "NCR:ReturnFromDiscardOnHighCostPlay");

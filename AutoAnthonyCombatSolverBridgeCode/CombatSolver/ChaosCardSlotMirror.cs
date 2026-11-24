@@ -44,11 +44,11 @@ internal static class ChaosCardSlotMirror
             : operation.Template is "I:ProxyAtomic_Begone" or "I:ProxyAtomic_Guards" or "CL:TransformSelectedHandCards"
                 ? candidate.Preview.IsTransformable
             : operation.Template == "R:PlaySelectedSkillMultipleTimes"
-                ? candidate.Preview.Type == CardType.Skill && !candidate.Preview.Keywords.Contains(CardKeyword.Unplayable)
+                ? candidate.Preview.Type == CardType.Skill && !candidate.HasKeyword(simulator.State, CardKeyword.Unplayable)
             : operation.Template == "R:CopySelectedColorlessCard" ? candidate.Preview.VisualCardPool.IsColorless
             : operation.Template == "I:GrantSlyToHandSkillThisTurn" ? candidate.Preview.Type == CardType.Skill && !candidate.Preview.IsSlyThisTurn
-            : operation.Template == "NCR:AddVoidToSelectedHandCard" ? !candidate.Preview.Keywords.Contains(CardKeyword.Ethereal)
-            : operation.Template == "NCR:AddRetainToSelectedHandCard" ? !candidate.Preview.Keywords.Contains(CardKeyword.Retain) : true).ToList();
+            : operation.Template == "NCR:AddVoidToSelectedHandCard" ? !candidate.HasKeyword(simulator.State, CardKeyword.Ethereal)
+            : operation.Template == "NCR:AddRetainToSelectedHandCard" ? !candidate.HasKeyword(simulator.State, CardKeyword.Retain) : true).ToList();
         var maximum = Math.Min(options.Count, ChaosOperationExecutor.SelectionCountForEffect(operation, card.OperationAmount(index)));
         if (maximum <= 0)
         {

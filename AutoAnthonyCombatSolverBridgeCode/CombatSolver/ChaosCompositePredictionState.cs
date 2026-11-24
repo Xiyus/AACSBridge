@@ -27,9 +27,10 @@ internal sealed class ChaosCompositePredictionState : IPredictionStateForkable, 
     public long DefinitionHash { get; }
     public long ProfileHash { get; }
     public long GrowthHash { get; private set; }
+    public long SchemaExtensionHash { get; private set; }
     public CardModel? SourceCombatCard { get; }
     public CardModel? SourceDeckVersion { get; }
-    public bool UsesOperationGrowth => FingerprintValues[0] == 6;
+    public bool UsesOperationGrowth => FingerprintValues[0] is 6 or 8;
 
     public ChaosCompositePredictionState(ChaosCompositePower source)
     {
@@ -39,8 +40,8 @@ internal sealed class ChaosCompositePredictionState : IPredictionStateForkable, 
         SourceCombatCard = GetSourceCard(source);
         SourceDeckVersion = SourceCombatCard?.DeckVersion;
         FingerprintValues = Snapshot.CaptureMultiplayerState();
-        if (FingerprintValues.Length < 34 || FingerprintValues[0] is not (5 or 6))
-            throw PredictionUnsupportedException.ForContent("ChaosCompositePower 隐藏状态 schema 不是 5/6。", typeof(ChaosCompositePower));
+        if (FingerprintValues.Length < 34 || FingerprintValues[0] is not (5 or 6 or 8))
+            throw PredictionUnsupportedException.ForContent("ChaosCompositePower 隐藏状态格式未适配。", typeof(ChaosCompositePower));
         CapturedValuesHash = Hash(string.Join(',', Snapshot.CapturedOperationValues));
         DefinitionHash = Hash(Snapshot.SourceTinkeredDefinitionPayload);
         ProfileHash = Hash(Snapshot.ProfileId);
@@ -51,6 +52,13 @@ internal sealed class ChaosCompositePredictionState : IPredictionStateForkable, 
     {
         FingerprintValues = Snapshot.CaptureMultiplayerState();
         GrowthHash = UsesOperationGrowth ? Hash(string.Join(',', (int[])GrowthProperty!.GetValue(Snapshot)!)) : 0;
+        if (FingerprintValues[0] == 8)
+        {
+            // The schema 8 root index, per-turn flags and consumed-death indices follow variable-length arrays.
+            long hash = 17;
+            foreach (var value in FingerprintValues) hash = unchecked(hash * 397 ^ value);
+            SchemaExtensionHash = hash;
+        }
     }
 
     internal static CardModel? GetSourceCard(ChaosCompositePower power) => SourceProperty?.GetValue(power) as CardModel;

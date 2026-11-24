@@ -34,6 +34,7 @@ internal static class DamageModifierResolver
         "7F56AD75FECD755C9A256ACFEA37605759ED822EE8AC3455DBB216B32DABA3EE" => false, // 0.3.139/143
         "017BCF353D96F380D777E96C65A95BEF8E7163587EB596EA8768EB104E91B340" => true,  // 0.3.146
         "A07507E14A797A541562428ADF643475837B807B7D1E1E34C1423ACE8AA2FEC9" => true,  // 0.3.153
+        "A9FFC3B22438CB6E211EFA206CFDCB3A228CAD88E111C1B9DCAD81F4A7E36354" => true,  // 0.3.165
         _ => null
     };
 
@@ -68,6 +69,8 @@ internal static class DamageModifierResolver
             or "triggered_attack_percentage",
         "modify_orb_slots" => spec.Variant == "loss",
         "modify_block" => spec.Variant == "strength_scaled",
+        "fool_action" => spec.Variant is "extrahitspermelody" or "doubleagainstimpaled"
+            or "damagepermelodycard" or "damagepersadnesscreated",
         _ => false,
     });
 
@@ -97,7 +100,8 @@ internal static class DamageModifierResolver
                 if (!ConditionEvaluator.Evaluate(card, card.Generated.Operations[gate], mirror, context.Resolution ?? new OperationResolutionState())) continue;
             var spec = ChaosOperationExecutor.EffectiveRuntimeSpec(card, index);
             if (spec.Opcode is "modify_block" or "modify_orb_slots" or "modify_x" or "modify_power"
-                || spec.Variant is "triggered_attack_percentage" or "m_repeatareaonkill" or "r_doubleenergyx" or "cl_increaserollingdamage") continue;
+                || spec.Variant is "triggered_attack_percentage" or "m_repeatareaonkill" or "r_doubleenergyx" or "cl_increaserollingdamage"
+                    or "shoot_arrow" or "refundstretch" or "aimmultiplier") continue;
             if (!IsSupportedModifier(spec))
                 throw new UnsupportedRuntimeSpecException(spec.Opcode, spec.Variant);
             var rawAmount = card.OperationAmount(index);
@@ -105,6 +109,22 @@ internal static class DamageModifierResolver
             var amount = rawAmount * repeats;
             switch (spec.Variant)
             {
+                case "extrahitspermelody":
+                    additionalHits += amount * combat.MelodyCount(owner);
+                    break;
+                case "doubleagainstimpaled":
+                    if (context.Target is { } impaledTarget && combat.EffectivePowers().Any(power => power is ImpaledPower && power.Owner == impaledTarget))
+                        damage *= 2;
+                    break;
+                case "damagepermelodycard":
+                    damage += (decimal)amount * player.AllCards.Count(candidate =>
+                        candidate.Preview.Tags.Any(tag => tag is CardTag.Wah or CardTag.Cho or CardTag.Ki));
+                    break;
+                case "damagepersadnesscreated":
+                    damage += (decimal)amount * (combat.GetSadnessGeneratedBeforePrediction(owner)
+                        + mirror.Simulator.History.Entries.OfType<CombatPredictionCardGeneratedEntry>()
+                            .Count(entry => entry.Creator == owner && entry.Card.Original is Sadness));
+                    break;
                 case "exhaust_pile_scaled" or "m_damageperexhaustcard":
                     damage += (decimal)amount * player.ExhaustPile.Cards.Count;
                     break;

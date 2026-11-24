@@ -33,9 +33,9 @@ internal static class ChaosClauseMirror
         simulator.AcknowledgeExecutionDispatch();
         var context = new CardOnPlayMirrorContext { Simulator = simulator, Card = predicted, CardPlay = play };
         var operations = card.Generated.Operations;
-        // Native energy-spent iteration skips every modifier, unlike other immediate clauses.
-        var allowRollingGrowth = ChaosGrowthSupport.UsesOperationGrowth
-            && (triggered || operations[triggerIndex].Template != "D:ForEachEnergySpentThisTurn");
+        // These native iteration helpers skip all modifiers, including per-operation damage growth.
+        var allowModifiers = triggered || operations[triggerIndex].Template is not ("D:ForEachEnergySpentThisTurn"
+            or "F:ForEachMelody" or "F:ForEachEnergyX" or "F:ForEachSadnessExhausted");
         if (target is not null && operations.Skip(triggerIndex + 1).Any(op => op.Template == "NCR:CopyTargetDebuffsToOthers"
                 && op.Parameters.GetValueOrDefault("triggerIndex", -1) == triggerIndex))
             resolution.TargetDebuffSnapshot = TargetDebuffResolver.Capture(simulator, target);
@@ -43,7 +43,8 @@ internal static class ChaosClauseMirror
         {
             var op = operations[index];
             if (op.Parameters.GetValueOrDefault("triggerIndex", -1) != triggerIndex
-                || op.Scope == OperationScope.Modifier && !(allowRollingGrowth && op.Template == "CL:IncreaseRollingDamage")
+                || op.Scope == OperationScope.Modifier && !(allowModifiers && (op.Template == "F:RefundStretch"
+                    || ChaosGrowthSupport.UsesOperationGrowth && op.Template == "CL:IncreaseRollingDamage"))
                 || op.Template is "D:ReplayEventCard" or "I:ReplayAttack"
                 || corruptionExhaust && op.Template == "N:Exhaust" && op.RuntimeSpec?.Variant == "referenced") continue;
             if (!ChaosCardSlotMirror.Resolve(context, card, index, resolution, eventCard)) return Suspend();
@@ -70,7 +71,8 @@ internal static class ChaosClauseMirror
             if (ChaosCardChoiceMirror.IsSupportedSelection(spec) && op.CardTargetSlot is null
                 && !(spec.Opcode == "exhaust_card" && spec.Variant == "referenced" && execution.ReferencedCard is not null))
             {
-                var choice = ChaosCardChoiceMirror.BuildOperationSpec(simulator, predicted, card, index, execution.ExecutableAmount);
+                var choice = ChaosCardChoiceMirror.BuildOperationSpec(simulator, predicted, card, index, execution.ExecutableAmount, resolution);
+                if (simulator.HasPendingChoice) return Suspend();
                 if (choice is not null)
                 {
                     var binding = simulator.StateStore.Get(predicted.Original, static () => new ChaosCardSlotMirror.BindingState());
@@ -86,7 +88,10 @@ internal static class ChaosClauseMirror
                 ?? throw ChaosCompositePowerMirror.Unsupported($"触发收益无 handler：{spec.Opcode}/{spec.Variant}");
             if (CardEffectRules.UsesExplicitRandomEnemyTarget(op))
                 execution = execution with { ResolvedTarget = simulator.Rng.CombatTargets.NextItem(context.CombatState.HittableEnemies) };
+            var exhaustedBefore = resolution.ExhaustedByCard.Count;
             handler.Execute(execution);
+            if (resolution.ExhaustedByCard.Count > exhaustedBefore)
+                resolution.ExhaustedByOperation[index] = resolution.ExhaustedByCard.Skip(exhaustedBefore).ToList();
             if (simulator.HasPendingChoice) return Suspend();
         }
         if (simulator.StateStore.TryGetReadOnly<ChaosCardSlotMirror.BindingState>(predicted.Original, out var completed))

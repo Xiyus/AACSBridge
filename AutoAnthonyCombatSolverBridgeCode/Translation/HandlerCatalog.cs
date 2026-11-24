@@ -16,10 +16,15 @@ public static class HandlerCatalog
 {
     public static void RegisterAll(OperationHandlerRegistry registry)
     {
+        var postPlayMove = new Handlers.PostPlayMoveHandler();
+        registry.Register(new OperationKey("template_independent_action", "r_returnthistohand"), postPlayMove);
+        registry.Register(new OperationKey("template_independent_action", "r_putthisondraw"), postPlayMove);
+        registry.Register(new OperationKey("template_self_action", "r_returnthistohand"), postPlayMove);
         var damage = new Handlers.DamageHandler();
         registry.Register(new OperationKey("deal_damage", "selected"), damage);
         registry.Register(new OperationKey("deal_damage", "all"), damage);
         registry.Register(new OperationKey("deal_damage", "random"), damage);
+        registry.Register(new OperationKey("deal_damage", "lowest_hp"), damage);
         foreach (var variant in new[] { "selected_energy_x_hits", "selected_energy_x_threshold", "random_star_x_hits", "cards_played_combat" })
             registry.Register(new OperationKey("deal_damage", variant), damage);
         registry.Register(new OperationKey("gain_block", "immediate"), new Handlers.BlockHandler());
@@ -29,6 +34,15 @@ public static class HandlerCatalog
         registry.Register(new OperationKey("heal", "immediate"), new Handlers.HealHandler());
 
         var power = new Handlers.PowerHandler();
+        foreach (var variant in new[] { "aim", "stretch", "thorns_this_turn", "encore", "ki_verse", "quietus", "honing", "serrated_arrows", "free_card", "dislike_you" })
+            registry.Register(new OperationKey("apply_power", variant), power);
+        var fool = new Handlers.FoolOperationHandler();
+        var foolGeneration = new Handlers.FoolGenerationHandler();
+        registry.Register(new OperationKey("fool_action", "randomshootfree"), foolGeneration);
+        registry.Register(new OperationKey("fool_action", "randomtarot"), foolGeneration);
+        foreach (var variant in new[] { "createsadness", "createjoy", "arrowslots", "stretchfromdamage", "splashdamage", "dislodge",
+                     "transformsadnesstojoy", "exhaustsadness", "exhaustshoot", "createtheshot", "refundstretch", "transformthistosadness", "increaseaimrun" })
+            registry.Register(new OperationKey("fool_action", variant), fool);
         foreach (var variant in new[]
                  {
                      "vulnerable", "weak", "strength_loss", "strength_loss_this_turn", "strength_gain",
@@ -166,6 +180,8 @@ public static class HandlerCatalog
                  })
             registry.Register(new OperationKey("template_independent_action", variant), templateIndependent);
         var autoPlay = new Handlers.AutoPlayHandler();
+        registry.Register(new OperationKey("fool_action", "playmelodycards"), autoPlay);
+        registry.Register(new OperationKey("fool_action", "playcheapest"), autoPlay);
         foreach (var variant in new[] { "i_playtopxcards", "i_playtopcardandexhaust", "i_playthiscard", "r_playthiscard",
                      "i_autoplayrandomattackfromhand", "i_playatrandomenemy", "i_playexhaustedshivsattarget" })
             registry.Register(new OperationKey("template_independent_action", variant), autoPlay);
@@ -181,6 +197,7 @@ public static class HandlerCatalog
 
         // 0.9.x：modify_cost/set_zero（4 条——本卡费用设为 0）
         registry.Register(new OperationKey("modify_cost", "set_zero"), templateIndependent);
+        registry.Register(new OperationKey("modify_cost", "reduce_until_played"), templateIndependent);
         // 0.9.x：upgrade_card/referenced + end_turn/after_card_resolution
         registry.Register(new OperationKey("upgrade_card", "referenced"), templateIndependent);
         registry.Register(new OperationKey("end_turn", "after_card_resolution"), templateIndependent);

@@ -29,6 +29,9 @@ internal static class ChaosTriggerPolicy
                 or "power_played" or "card_drawn" or "card_exhausted", "combat") => true,
             // Batch AQ-2：this_turn lifetime（回合结束过期——TurnLimitedTriggerExpired 机制已有）
             ("attack_played", "this_turn") => true,
+            ("sadness_generated" or "arrow_impaled" or "first_arrow_dislodged_each_turn" or "melody_gained"
+                or "all_melodies_gained" or "wah_melody_gained" or "cho_melody_gained", "combat") => true,
+            ("next_non_minion_enemy_death_this_turn", "this_turn_once") => true,
             ("vulnerable_enemy_damage_reduction", "this_turn") => true,
             ("energy_cost_at_least_card_played", "combat") => true,
             ("energy_spent_threshold" or "stars_spent_threshold", "combat") => true,

@@ -11,10 +11,12 @@ Slay the Spire 2 的纯代码 Bridge Mod（id：`AutoAnthonyCombatSolverBridge`�
 
 ## 当前状态
 
-项目仍在实机验证阶段。当前有 241 个翻译注册键，237 项离线检查通过。
-安装版目录的 467 个原子中，440 个能单独准入；其余需要合法配对上下文。
-这些统计不代表全部整卡组合已通过战斗等价验证。实机测试曾发现并修复选牌候选、
-触发目标、费用授权、临时属性和变形等偏差，仍可能存在未覆盖的组合。
+工坊版 `0.114.515` 适配游戏 `0.113.1`、AutoAnthony `0.3.165` 和 CombatSolver `0.51.9`。
+新增愚者的射箭、瞄准、旋律、悲伤、选牌与自动出牌预测。修正回合开始时重复获得 Vigor、
+选牌后牌堆顺序和变形卡池，并将待移动、待变形和复合能力状态纳入搜索与续算。
+487 项离线检查通过。Steam 启动验证登记了 606 个卡类型、273 个翻译键。
+六个角色目录共 544 项，511 项通过单项检查，其余 33 项搭配所需操作后通过结构检查。
+完整卡组的战斗预测仍需按实际对局验证。
 
 它不生成新内容，也不修改两个原 Mod。它做的事只有一条链：
 
@@ -28,11 +30,8 @@ Condition / Trigger）才是执行来源，本地化文本只是输出投影。
 
 ## 安装
 
-1. 订阅并启用前置 Mod：
-   - [AutoAnthony](https://steamcommunity.com/sharedfiles/filedetails/?id=3786611028) ≥ 0.3.137
-   - [CombatSolver](https://steamcommunity.com/sharedfiles/filedetails/?id=3790899961) ≥ 0.50.1
-2. 将构建或发布包中的 `AutoAnthonyCombatSolverBridge.dll` 与 `AutoAnthonyCombatSolverBridge.json`
-   放入 `<游戏>\mods\AutoAnthonyCombatSolverBridge\`，然后在游戏中启用并重启游戏。
+1. 在 Steam 订阅 [AACSBridge](https://steamcommunity.com/sharedfiles/filedetails/?id=3815127733)、[AutoAnthony](https://steamcommunity.com/sharedfiles/filedetails/?id=3786611028) 和 [CombatSolver](https://steamcommunity.com/sharedfiles/filedetails/?id=3790899961)，并安装求解器要求的 RitsuLib。
+2. 在游戏 Mod 菜单启用这些项目，然后重启游戏。手动安装时，将发布包中的 DLL 和同名 JSON 放入 `<游戏>\mods\AutoAnthonyCombatSolverBridge\`。
 
 两个 Mod 同时启用时桥自动生效，无需配置。
 
@@ -44,11 +43,13 @@ Condition / Trigger）才是执行来源，本地化文本只是输出投影。
 
 ## 兼容性
 
-| 组件 | 守卫参考基线 |
-|---|---|
-| Slay the Spire 2 | 0.111.0 |
-| AutoAnthony | 0.3.139 |
-| CombatSolver | 0.50.1 |
+| 组件 | 历史行为基线 | 本次验证版本 |
+|---|---|---|
+| Slay the Spire 2 | 0.111.0 | 0.113.1 |
+| AutoAnthony | 0.3.139 | 0.3.165 |
+| CombatSolver | 0.50.1 | 0.51.9 |
+
+当前组合仍使用保守排除。桥按实际接口及整张牌的操作组合判定准入。带独立激活范围的嵌套能力会被排除。
 
 **0.3.153 适配候选（2026-10-30）**：支持新版逐项伤害成长与复合 Power 的 schema 6。
 成长按伤害操作分别记录，在普通出牌和延迟触发时执行；状态分叉、搜索指纹和续算对比均包含这些成长值。

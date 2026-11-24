@@ -32,7 +32,6 @@ public static class BridgeBootstrap
 
         CombatSolverRegistrar.Initialize(report);
 
-        BridgeLog.Info("全量实现候选已启用：241 翻译键；目录审计 467/467 原子在必要配对上下文中准入。" +
-                       "此统计不代表全部整卡组合的实机严格 diff 已验收；未知组件继续保守排除。");
+        BridgeLog.Info($"预测镜像已登记，翻译键 {Translation.OperationHandlerRegistry.Instance.Count} 个。矩阵外卡牌按兼容策略处理。");
     }
 }

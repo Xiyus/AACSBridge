@@ -2,6 +2,7 @@ using AutoAnthony;
 using CombatSolver;
 using CombatSolver.Engine.Common;
 using CombatSolver.Engine.InCombat.Simulation;
+using CombatSolver.Engine.InCombat.Mirrors.Hooks.TurnStart;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
@@ -22,18 +23,20 @@ internal static class ChaosReturningCardEligibilityPatch
 [HarmonyPatch(typeof(SimulatedCombatState), "ContinueBeforeHandDraw")]
 internal static class ChaosReturningCardExecutionPatch
 {
+    internal static void Register<T>() where T : ChaosCardModel
+        => BeforeHandDrawMirrors.Register<T>((card, context) =>
+        {
+            if (card.Owner == context.Player)
+                context.Branch.ApplyReturningCardBeforeHandDraw(context.Simulator, context.Player, context.Choices, card);
+        });
+
     private static bool Prefix(SimulatedCombatState __instance, CombatPredictionSimulator simulator, Player player,
         TurnStartChoiceCursor choices, IReadOnlyList<PredictedCard> returningCards, SimulatedCombatState.BeforeHandDrawStage stage,
         int nextIndex, ref bool __result)
     {
         if (!returningCards.Any(card => card.Preview is ChaosCardModel)) return true;
-        if (stage == SimulatedCombatState.BeforeHandDrawStage.Relics && __instance.PrepareRelicsBeforeHandDraw(simulator, player, choices))
-        {
-            simulator.AppendExecutionContinuation(new SimulatedCombatState.BeforeHandDrawFrame(player, returningCards,
-                SimulatedCombatState.BeforeHandDrawStage.ReturningCards));
-            __result = true;
-            return false;
-        }
+        // 0.51.9 dispatches relics and returning cards through BeforeHandDrawMirrors.
+        // This continuation owns only the returning card, never the relic phase.
         if (__instance._returnToHandNextTurn is { } eligible)
         {
             for (var index = nextIndex; index < returningCards.Count; index++)

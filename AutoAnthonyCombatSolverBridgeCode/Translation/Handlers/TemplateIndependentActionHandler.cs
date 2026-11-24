@@ -33,6 +33,8 @@ public sealed class TemplateIndependentActionHandler : IOperationHandler
         // modify_cost/set_zero：本卡费用设为 0
         if (spec.Opcode == "modify_cost" && spec.Variant == "set_zero")
             return spec.Target is "self" or "referenced_card" or "next_ethereal" or "next_power" or "next_skill" ? null : "未知费用修改目标";
+        if (spec.Opcode == "modify_cost" && spec.Variant == "reduce_until_played")
+            return spec.Target == "hand_cards" && spec.CardFilter is "attack" or "any" ? null : "未知手牌费用修改形状";
         if (spec.Opcode == "upgrade_card" && spec.Variant == "referenced")
             return null;
         // end_turn/after_card_resolution：结算后结束回合
@@ -100,6 +102,14 @@ public sealed class TemplateIndependentActionHandler : IOperationHandler
         // Cost opcodes also describe future grants; do not collapse them into host-card mutation.
         if (context.Shape.Spec.Opcode == "modify_cost")
         {
+            if (context.Shape.Spec.Variant == "reduce_until_played")
+            {
+                foreach (var target in mirror.OwnerState.Hand.Cards.Where(candidate =>
+                             (context.Shape.Spec.CardFilter != "attack" || candidate.Preview.Type == CardType.Attack)
+                             && !candidate.Preview.EnergyCost.CostsX))
+                    target.MutablePreview.EnergyCost.AddUntilPlayed(-Math.Max(0, amount));
+                return;
+            }
             void Grant(Type power) => ((ICombatPredictionEffectSink)mirror.CombatState).ApplyPowerFromSource(
                 power, owner.Creature, DependencyResolver.Multiplier(context), owner.Creature, context.Card);
             switch (context.Shape.Spec.Target)

@@ -7,6 +7,7 @@ using CombatSolver.Engine.InCombat.Simulation;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Hooks;
+using MegaCrit.Sts2.Core.Models.Powers;
 using AutoAnthonyCombatSolverBridge.Diagnostics;
 using AutoAnthonyCombatSolverBridge.Translation;
 using AutoAnthonyCombatSolverBridge.Bootstrap;
@@ -65,6 +66,9 @@ internal static class ChaosCardOnPlayMirror
         context.Simulator.AcknowledgeExecutionDispatch();
         Continue(card, context, 0, new Dictionary<int, bool>(), new OperationResolutionState
         {
+            StretchAtPlayStart = ((SimulatedCombatState)context.CombatState).GetAmount<StretchPower>(card.Owner.Creature),
+            TargetWasImpaled = context.CardPlay.Target is { } impaledTarget
+                && ((SimulatedCombatState)context.CombatState).EffectivePowers().Any(power => power is ImpaledPower && power.Owner == impaledTarget),
             PriorAttackHitsOnTargetAtPlayStart = context.CardPlay.Target is { } target
                 ? ((SimulatedCombatState)context.CombatState).GetPoweredAttackHitsThisTurn(card.Owner.Creature, target) : 0,
             TargetDebuffSnapshot = context.CardPlay.Target is { } debuffTarget && card.Generated.Operations.Any(op => op.Template == "NCR:CopyTargetDebuffsToOthers")
@@ -110,6 +114,7 @@ internal static class ChaosCardOnPlayMirror
             // 校验层已保证只剩可执行操作；这里防御性地重复 Play 的元数据跳过规则
             if (operation.Scope == OperationScope.AbilityTrigger
                 || operation.Scope == OperationScope.Modifier
+                    && operation.Template != "F:RefundStretch"
                     && !(ChaosGrowthSupport.UsesOperationGrowth && operation.Template == "CL:IncreaseRollingDamage"))
                 continue;
             if (operation.Scope == OperationScope.AbilityRule && ChaosOperationExecutor.RequiresCompositePower(operation))
@@ -165,7 +170,8 @@ internal static class ChaosCardOnPlayMirror
             if (ChaosCardChoiceMirror.IsSupportedSelection(spec) && operation.CardTargetSlot is null
                 && !(spec.Opcode == "exhaust_card" && spec.Variant == "referenced" && operationContext.ReferencedCard is not null))
             {
-                var selection = ChaosCardChoiceMirror.BuildOperationSpec(context.Simulator, context.Card, card, index, operationContext.ExecutableAmount);
+                var selection = ChaosCardChoiceMirror.BuildOperationSpec(context.Simulator, context.Card, card, index, operationContext.ExecutableAmount, resolution);
+                if (context.Simulator.HasPendingChoice) return false;
                 if (selection is not null)
                 {
                     var binding = context.Simulator.StateStore.Get(context.Card.Original, static () => new ChaosCardSlotMirror.BindingState());
@@ -195,8 +201,11 @@ internal static class ChaosCardOnPlayMirror
             if (spec.Flags.Contains("random_enemy_reference"))
                 resolvedRandomTarget = context.Rng.CombatTargets.NextItem(context.CombatState.HittableEnemies);
 
+            var exhaustedBefore = resolution.ExhaustedByCard.Count;
             handler.Execute(new OperationExecutionContext(context, card,
                 new OperationShape(index, operation.Scope, spec), resolvedRandomTarget, Resolution: resolution));
+            if (resolution.ExhaustedByCard.Count > exhaustedBefore)
+                resolution.ExhaustedByOperation[index] = resolution.ExhaustedByCard.Skip(exhaustedBefore).ToList();
             if (context.Simulator.HasPendingChoice)
             {
                 // Most simulator command families rely on full-action replay for deeper choices.
@@ -280,6 +289,8 @@ internal static class ChaosCardOnPlayMirror
 
     private static string? ValidateOperation(ChaosCardModel card, int index, GeneratorOperation operation)
     {
+        if (operation.Parameters.GetValueOrDefault("triggerIndex", -1) >= 0 && ChaosOperationExecutor.RequiresCompositePower(operation))
+            return Describe(card, index, "嵌套的持久能力需要单独武装和结算");
         if (ChaosCardPassiveMirror.IsOperation(operation.Template) && operation.CardTargetSlot is null)
             return null;
         if (operation.Template is "N_SELECT_HAND_CARD" or "N_SELECT_HAND_ATTACK")
@@ -287,6 +298,25 @@ internal static class ChaosCardOnPlayMirror
 
         if (operation.Scope is OperationScope.Modifier)
         {
+            if (operation.Template == "F:AimMultiplier")
+            {
+                var aimSpec = TryEffectiveSpec(card, index);
+                return aimSpec is { Opcode: "fool_action", Variant: "aimmultiplier", Target: "self" }
+                    ? ValidateSpecShape(card, index, aimSpec) : Describe(card, index, "瞄准倍率缺少原生执行形状");
+            }
+            if (operation.Template == "F:ShootArrow")
+            {
+                var shootSpec = TryEffectiveSpec(card, index);
+                return shootSpec is { Opcode: "modify_damage", Variant: "shoot_arrow" }
+                    && shootSpec.Flags.Contains("grants_shoot_tag")
+                    ? ValidateSpecShape(card, index, shootSpec) : Describe(card, index, "射箭修饰符缺少原生执行形状");
+            }
+            if (operation.Template == "F:RefundStretch")
+            {
+                var refundSpec = TryEffectiveSpec(card, index);
+                return refundSpec is { Opcode: "fool_action", Variant: "refundstretch", Target: "self" }
+                    ? ValidateSpecShape(card, index, refundSpec) : Describe(card, index, "返还拉弓缺少原生执行形状");
+            }
             if (CardEffectRules.IsDependencyPrefix(operation))
             {
                 var operations = card.Generated.Operations;
@@ -334,6 +364,8 @@ internal static class ChaosCardOnPlayMirror
             {
                 if (triggerSpec.Trigger.Lifetime != "immediate")
                     return Describe(card, index, $"ForEach 触发器 lifetime={triggerSpec.Trigger.Lifetime} 不在支持矩阵");
+                if (FoolRepeatResolver.IsKind(foreachTrigger.Kind) && !FoolRepeatResolver.IsOperation(operation))
+                    return Describe(card, index, "愚者即时循环需要对应的原生模板");
                 return ValidateForEachPayload(card, index);
             }
             var triggerReason = ChaosTriggerPolicy.ValidateTrigger(operation, triggerSpec);
@@ -437,6 +469,8 @@ internal static class ChaosCardOnPlayMirror
     private static string? ValidateForEachPayload(ChaosCardModel card, int triggerIndex)
     {
         var operations = card.Generated.Operations;
+        if (FoolRepeatResolver.IsOperation(operations[triggerIndex]) && operations[triggerIndex].Parameters.ContainsKey("triggerIndex"))
+            return Describe(card, triggerIndex, "嵌套愚者即时循环尚未适配");
         var hasPayload = false;
         for (var index = triggerIndex + 1; index < operations.Count; index++)
         {
@@ -464,24 +498,26 @@ internal static class ChaosCardOnPlayMirror
         CardOnPlayMirrorContext context, OperationResolutionState resolution)
     {
         var triggerKind = TryEffectiveSpec(card, triggerIndex)?.Trigger?.Kind;
+        var foolRepeat = FoolRepeatResolver.IsOperation(card.Generated.Operations[triggerIndex]);
         // 源码 L387-388：state.ExhaustedByCard 按触发器 kind 过滤类型
-        var items = triggerKind == "for_each_discarded_card" ? resolution.DiscardedByCard.ToList()
+        var items = foolRepeat ? [] : triggerKind == "for_each_discarded_card" ? resolution.DiscardedByCard.ToList()
             : resolution.ExhaustedByCard.Where(candidate => ExhaustedCardMatchesTrigger(triggerKind, candidate.Preview.Type)).ToList();
         var energyCount = triggerKind == "energy_spent_this_turn_excluding_self"
             ? Math.Max(0, ((SimulatedCombatState)context.CombatState).GetEnergySpentThisTurn(card.Owner) - Math.Max(0, context.CardPlay.Resources.EnergySpent))
                 / Math.Max(1, ChaosOperationExecutor.RuntimeSpecValue(card, triggerIndex, "threshold", 1)) : -1;
-        var count = energyCount >= 0 ? energyCount : items.Count;
+        var count = foolRepeat ? FoolRepeatResolver.Count(card, triggerIndex, context, resolution) : energyCount >= 0 ? energyCount : items.Count;
         for (var iteration = 0; iteration < count; iteration++)
         {
-            if (energyCount < 0) resolution.IterationCard = items[iteration];
+            if (foolRepeat && context.Simulator.IsOverOrEnding) break;
+            if (!foolRepeat && energyCount < 0) resolution.IterationCard = items[iteration];
             if (!ChaosClauseMirror.Execute(context.Simulator, context.Card, card, context.CardPlay, triggerIndex, resolution,
                 null, 0, context.CardPlay.Target, powered: false, corruptionExhaust: false, triggered: false)) return false;
         }
-        if (energyCount < 0) resolution.IterationCard = null;
+        if (!foolRepeat && energyCount < 0) resolution.IterationCard = null;
         return true;
     }
 
-    private static bool IsForEachKind(string kind) => kind is "for_each_exhausted_card" or "for_each_exhausted_non_attack"
+    private static bool IsForEachKind(string kind) => FoolRepeatResolver.IsKind(kind) || kind is "for_each_exhausted_card" or "for_each_exhausted_non_attack"
         or "for_each_exhausted_status" or "for_each_discarded_card" or "energy_spent_this_turn_excluding_self";
 
     /// <summary>源码 L403-408：按触发器 kind 过滤消耗卡的类型。</summary>

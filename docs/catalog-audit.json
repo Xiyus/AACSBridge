@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "autoAnthonySha256": "333172b28e5095b400b806a583b7b6e635f5660e92938bccff433868bfefcb58",
-  "combatSolverSha256": "832060172aa5eae8d79546f120a10e4571c324b7c0d6ab2c6abc2bcad24323cd",
-  "registeredKeys": 241,
-  "catalogAtoms": 467,
-  "acceptedAtoms": 440,
+  "autoAnthonySha256": "5fd24bbff2febe03d9b7706d54e34c6f381fd556f5d88f4e8262a26909aabaf5",
+  "combatSolverSha256": "0018864f151605a4b2358f1ec09c37885754f97a822686ac2799c6cd3cafd80a",
+  "registeredKeys": 273,
+  "catalogAtoms": 544,
+  "acceptedAtoms": 511,
   "note": "Singleton operation validation only. Whole-card dependencies, upgrades and live strict diff remain required.",
   "rows": [
     {
@@ -272,10 +272,10 @@
       "rejectionReason": null
     },
     {
-      "template": "M:base",
-      "scope": "Modifier",
-      "opcode": "modify_block",
-      "variant": "strength_scaled",
+      "template": "N:ReduceHandAttackCostUntilPlayed",
+      "scope": "NonTargeted",
+      "opcode": "modify_cost",
+      "variant": "reduce_until_played",
       "acceptedAtomicShape": true,
       "rejectionReason": null
     },
@@ -920,10 +920,10 @@
       "rejectionReason": null
     },
     {
-      "template": "I:DrawWithRetain",
-      "scope": "Independent",
-      "opcode": "template_independent_action",
-      "variant": "i_drawwithretain",
+      "template": "N:RetainHandThisTurn",
+      "scope": "NonTargeted",
+      "opcode": "apply_power",
+      "variant": "retain_hand_this_turn",
       "acceptedAtomicShape": true,
       "rejectionReason": null
     },
@@ -1032,10 +1032,10 @@
       "rejectionReason": null
     },
     {
-      "template": "M:DamagePerDiscardThisTurn",
-      "scope": "Modifier",
-      "opcode": "template_modifier",
-      "variant": "m_damageperdiscardthisturn",
+      "template": "N:LowestHpD",
+      "scope": "NonTargeted",
+      "opcode": "deal_damage",
+      "variant": "lowest_hp",
       "acceptedAtomicShape": true,
       "rejectionReason": null
     },
@@ -3740,6 +3740,622 @@
       "scope": "NonTargeted",
       "opcode": "deal_damage",
       "variant": "random",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "CL:ForEachGoldThreshold",
+      "scope": "Modifier",
+      "opcode": "template_modifier",
+      "variant": "gold_threshold",
+      "acceptedAtomicShape": false,
+      "rejectionReason": "AutoAnthony \u751F\u6210\u5361 \uFF1A\u64CD\u4F5C[0] template=CL:ForEachGoldThreshold\uFF1A\u4F9D\u8D56\u524D\u7F00\u7F3A\u5C11\u5408\u6CD5\u7684\u76F8\u90BB\u6536\u76CA\u3002\u8BE5\u5361\u4E0D\u5728\u6865\u63A5\u652F\u6301\u77E9\u9635\u5185\uFF0C\u4E3A\u907F\u514D\u9519\u8BEF\u9884\u6D4B\u5DF2\u4E2D\u6B62\u672C\u6B21\u641C\u7D22\u3002"
+    },
+    {
+      "template": "F:OnSadnessGenerated",
+      "scope": "AbilityTrigger",
+      "opcode": "trigger",
+      "variant": "event",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "N:B",
+      "scope": "NonTargeted",
+      "opcode": "gain_block",
+      "variant": "immediate",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "T:D",
+      "scope": "SingleEnemyOnly",
+      "opcode": "deal_damage",
+      "variant": "selected",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:DamagePerSadnessCreated",
+      "scope": "Modifier",
+      "opcode": "fool_action",
+      "variant": "damagepersadnesscreated",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "A:turnStart",
+      "scope": "AbilityTrigger",
+      "opcode": "trigger",
+      "variant": "event",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:Aim",
+      "scope": "NonTargeted",
+      "opcode": "apply_power",
+      "variant": "aim",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:IfArrow",
+      "scope": "ConditionalTrigger",
+      "opcode": "condition",
+      "variant": "arrow_available",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:DiscardShootToHand",
+      "scope": "NonTargeted",
+      "opcode": "fool_action",
+      "variant": "discardshoottohand",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:ShootArrow",
+      "scope": "Modifier",
+      "opcode": "modify_damage",
+      "variant": "shoot_arrow",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:IfShotSucceeded",
+      "scope": "ConditionalTrigger",
+      "opcode": "condition",
+      "variant": "this_card_shot_arrow",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:StretchFromDamage",
+      "scope": "NonTargeted",
+      "opcode": "fool_action",
+      "variant": "stretchfromdamage",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:RandomShootFree",
+      "scope": "NonTargeted",
+      "opcode": "fool_action",
+      "variant": "randomshootfree",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:Stretch",
+      "scope": "NonTargeted",
+      "opcode": "apply_power",
+      "variant": "stretch",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "C:NextTurnStart",
+      "scope": "ConditionalTrigger",
+      "opcode": "trigger",
+      "variant": "event",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "R:ReturnThisToHand",
+      "scope": "NonTargeted",
+      "opcode": "template_self_action",
+      "variant": "r_returnthistohand",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:IfImpaled",
+      "scope": "ConditionalTrigger",
+      "opcode": "condition",
+      "variant": "target_impaled",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "N:E",
+      "scope": "NonTargeted",
+      "opcode": "gain_energy",
+      "variant": "immediate",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:ForEachEnergyX",
+      "scope": "ConditionalTrigger",
+      "opcode": "trigger",
+      "variant": "event",
+      "acceptedAtomicShape": false,
+      "rejectionReason": "AutoAnthony \u751F\u6210\u5361 \uFF1A\u64CD\u4F5C[0] template=F:ForEachEnergyX\uFF1AForEach \u89E6\u53D1\u5668\u6CA1\u6709\u6536\u76CA\u64CD\u4F5C\u3002\u8BE5\u5361\u4E0D\u5728\u6865\u63A5\u652F\u6301\u77E9\u9635\u5185\uFF0C\u4E3A\u907F\u514D\u9519\u8BEF\u9884\u6D4B\u5DF2\u4E2D\u6B62\u672C\u6B21\u641C\u7D22\u3002"
+    },
+    {
+      "template": "F:CreateSadness",
+      "scope": "NonTargeted",
+      "opcode": "fool_action",
+      "variant": "createsadness",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:CreateJoy",
+      "scope": "NonTargeted",
+      "opcode": "fool_action",
+      "variant": "createjoy",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:TemporaryThorns",
+      "scope": "NonTargeted",
+      "opcode": "apply_power",
+      "variant": "thorns_this_turn",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:PlayMelodyCards",
+      "scope": "NonTargeted",
+      "opcode": "fool_action",
+      "variant": "playmelodycards",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:RefundStretch",
+      "scope": "Modifier",
+      "opcode": "fool_action",
+      "variant": "refundstretch",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:CostIfWahKi",
+      "scope": "Independent",
+      "opcode": "fool_action",
+      "variant": "costifwahki",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:CostPerMelody",
+      "scope": "Independent",
+      "opcode": "fool_action",
+      "variant": "costpermelody",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "N:Draw",
+      "scope": "NonTargeted",
+      "opcode": "draw_cards",
+      "variant": "immediate",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:ShotVulnerable",
+      "scope": "SingleEnemyOnly",
+      "opcode": "apply_power",
+      "variant": "dislike_you",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:TransformSadnessToJoy",
+      "scope": "NonTargeted",
+      "opcode": "fool_action",
+      "variant": "transformsadnesstojoy",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:OnlyCardsThisTurn",
+      "scope": "NonTargeted",
+      "opcode": "apply_power",
+      "variant": "encore",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:WhenThisDislodgesArrow",
+      "scope": "ConditionalTrigger",
+      "opcode": "trigger",
+      "variant": "event",
+      "acceptedAtomicShape": false,
+      "rejectionReason": "\u672C\u5361\u6D88\u8017\u89E6\u53D1\u5668\u6CA1\u6709\u6536\u76CA"
+    },
+    {
+      "template": "F:OnArrowImpaled",
+      "scope": "AbilityTrigger",
+      "opcode": "trigger",
+      "variant": "event",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "N:AllD",
+      "scope": "NonTargeted",
+      "opcode": "deal_damage",
+      "variant": "all",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:ExhaustShoot",
+      "scope": "NonTargeted",
+      "opcode": "fool_action",
+      "variant": "exhaustshoot",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:CreateTheShot",
+      "scope": "NonTargeted",
+      "opcode": "fool_action",
+      "variant": "createtheshot",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:ExhaustSadness",
+      "scope": "NonTargeted",
+      "opcode": "fool_action",
+      "variant": "exhaustsadness",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:ForEachSadnessExhausted",
+      "scope": "ConditionalTrigger",
+      "opcode": "trigger",
+      "variant": "event",
+      "acceptedAtomicShape": false,
+      "rejectionReason": "AutoAnthony \u751F\u6210\u5361 \uFF1A\u64CD\u4F5C[0] template=F:ForEachSadnessExhausted\uFF1AForEach \u89E6\u53D1\u5668\u6CA1\u6709\u6536\u76CA\u64CD\u4F5C\u3002\u8BE5\u5361\u4E0D\u5728\u6865\u63A5\u652F\u6301\u77E9\u9635\u5185\uFF0C\u4E3A\u907F\u514D\u9519\u8BEF\u9884\u6D4B\u5DF2\u4E2D\u6B62\u672C\u6B21\u641C\u7D22\u3002"
+    },
+    {
+      "template": "F:ForEachMelody",
+      "scope": "ConditionalTrigger",
+      "opcode": "trigger",
+      "variant": "event",
+      "acceptedAtomicShape": false,
+      "rejectionReason": "AutoAnthony \u751F\u6210\u5361 \uFF1A\u64CD\u4F5C[0] template=F:ForEachMelody\uFF1AForEach \u89E6\u53D1\u5668\u6CA1\u6709\u6536\u76CA\u64CD\u4F5C\u3002\u8BE5\u5361\u4E0D\u5728\u6865\u63A5\u652F\u6301\u77E9\u9635\u5185\uFF0C\u4E3A\u907F\u514D\u9519\u8BEF\u9884\u6D4B\u5DF2\u4E2D\u6B62\u672C\u6B21\u641C\u7D22\u3002"
+    },
+    {
+      "template": "F:AimMultiplier",
+      "scope": "Modifier",
+      "opcode": "fool_action",
+      "variant": "aimmultiplier",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "T:Apply",
+      "scope": "SingleEnemyOnly",
+      "opcode": "apply_power",
+      "variant": "weak",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "T:Apply",
+      "scope": "SingleEnemyOnly",
+      "opcode": "apply_power",
+      "variant": "vulnerable",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:Honing",
+      "scope": "NonTargeted",
+      "opcode": "apply_power",
+      "variant": "honing",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:LookChooseDiscard",
+      "scope": "NonTargeted",
+      "opcode": "fool_action",
+      "variant": "lookchoosediscard",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:IfWahCho",
+      "scope": "ConditionalTrigger",
+      "opcode": "condition",
+      "variant": "melody_wah_or_cho",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "N:RetainHandThisTurn",
+      "scope": "NonTargeted",
+      "opcode": "apply_power",
+      "variant": "retain_hand_this_turn",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:MelodyReplay",
+      "scope": "NonTargeted",
+      "opcode": "apply_power",
+      "variant": "ki_verse",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:DrawShootToHand",
+      "scope": "NonTargeted",
+      "opcode": "fool_action",
+      "variant": "drawshoottohand",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:OnMelodyGained",
+      "scope": "AbilityTrigger",
+      "opcode": "trigger",
+      "variant": "event",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "CL:PlayTopDrawCard",
+      "scope": "NonTargeted",
+      "opcode": "template_self_action",
+      "variant": "cl_playtopdrawcard",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:OnAllMelodies",
+      "scope": "AbilityTrigger",
+      "opcode": "trigger",
+      "variant": "event",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:ExtraHitsPerMelody",
+      "scope": "Modifier",
+      "opcode": "fool_action",
+      "variant": "extrahitspermelody",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:TransformThisToSadness",
+      "scope": "Independent",
+      "opcode": "fool_action",
+      "variant": "transformthistosadness",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:RandomTarot",
+      "scope": "NonTargeted",
+      "opcode": "fool_action",
+      "variant": "randomtarot",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:Quietus",
+      "scope": "NonTargeted",
+      "opcode": "apply_power",
+      "variant": "quietus",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:ArrowSlots",
+      "scope": "NonTargeted",
+      "opcode": "fool_action",
+      "variant": "arrowslots",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:SplashDamage",
+      "scope": "NonTargeted",
+      "opcode": "fool_action",
+      "variant": "splashdamage",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "T:D",
+      "scope": "SingleEnemyOnly",
+      "opcode": "deal_damage",
+      "variant": "selected",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:IfOwnImpaled",
+      "scope": "ConditionalTrigger",
+      "opcode": "condition",
+      "variant": "target_own_arrow",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:Dislodge",
+      "scope": "SingleEnemyOnly",
+      "opcode": "fool_action",
+      "variant": "dislodge",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:DiscardToDrawTop",
+      "scope": "NonTargeted",
+      "opcode": "fool_action",
+      "variant": "discardtodrawtop",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "T:D_EnergyX",
+      "scope": "SingleEnemyOnly",
+      "opcode": "deal_damage",
+      "variant": "selected_energy_x_threshold",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:Serrated",
+      "scope": "NonTargeted",
+      "opcode": "apply_power",
+      "variant": "serrated_arrows",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:UntilNonMinionDies",
+      "scope": "ConditionalTrigger",
+      "opcode": "trigger",
+      "variant": "event",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:IncreaseAimRun",
+      "scope": "NonTargeted",
+      "opcode": "fool_action",
+      "variant": "increaseaimrun",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "A:turnEnd",
+      "scope": "AbilityTrigger",
+      "opcode": "trigger",
+      "variant": "event",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:PlayCheapest",
+      "scope": "NonTargeted",
+      "opcode": "fool_action",
+      "variant": "playcheapest",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:OnChoGained",
+      "scope": "AbilityTrigger",
+      "opcode": "trigger",
+      "variant": "event",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "C:ifFatal",
+      "scope": "ConditionalTrigger",
+      "opcode": "condition",
+      "variant": "fatal",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:IfKi",
+      "scope": "ConditionalTrigger",
+      "opcode": "condition",
+      "variant": "melody_ki",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:NextCardFree",
+      "scope": "NonTargeted",
+      "opcode": "apply_power",
+      "variant": "free_card",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:OnWahGained",
+      "scope": "AbilityTrigger",
+      "opcode": "trigger",
+      "variant": "event",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:IfChoKi",
+      "scope": "ConditionalTrigger",
+      "opcode": "condition",
+      "variant": "melody_cho_or_ki",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "M:repeat",
+      "scope": "Modifier",
+      "opcode": "modify_hits",
+      "variant": "flat_extra",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:DoubleAgainstImpaled",
+      "scope": "Modifier",
+      "opcode": "fool_action",
+      "variant": "doubleagainstimpaled",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:DamagePerMelodyCard",
+      "scope": "Modifier",
+      "opcode": "fool_action",
+      "variant": "damagepermelodycard",
+      "acceptedAtomicShape": true,
+      "rejectionReason": null
+    },
+    {
+      "template": "F:WhileDiscardArrowShot",
+      "scope": "ConditionalTrigger",
+      "opcode": "trigger",
+      "variant": "event",
+      "acceptedAtomicShape": false,
+      "rejectionReason": "\u672C\u5361\u6D88\u8017\u89E6\u53D1\u5668\u6CA1\u6709\u6536\u76CA"
+    },
+    {
+      "template": "F:OnFirstArrowDislodged",
+      "scope": "AbilityTrigger",
+      "opcode": "trigger",
+      "variant": "event",
       "acceptedAtomicShape": true,
       "rejectionReason": null
     }

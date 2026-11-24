@@ -18,10 +18,24 @@ internal static class CompositeGrowthChecks
         object? state = null;
         try { state = Activator.CreateInstance(stateType, power); }
         catch (TargetInvocationException exception) when (exception.InnerException is InvalidOperationException) { }
-        check(state is not null, "composite root accepts schema 6 per-operation growth");
+        check(state is not null, "composite root accepts installed per-operation growth schema");
         var snapshot = (ChaosCompositePower)stateType.GetProperty("Snapshot")!.GetValue(state)!;
         var fork = stateType.GetMethod("Fork")!.Invoke(state, [null])!;
         var forkSnapshot = (ChaosCompositePower)stateType.GetProperty("Snapshot")!.GetValue(fork)!;
+        var deaths = typeof(ChaosCompositePower).GetProperty("ConsumedFoolDeathTriggers");
+        if (deaths is not null)
+        {
+            var tail = stateType.GetProperty("SchemaExtensionHash")!;
+            var originalHash = tail.GetValue(state);
+            deaths.SetValue(forkSnapshot, new[] { 1, 4 });
+            stateType.GetMethod("Refresh")!.Invoke(fork, null);
+            check(!Equals(originalHash, tail.GetValue(fork)) && ((int[])deaths.GetValue(snapshot)!).Length == 0,
+                "schema 8 consumed triggers affect branch identity and are fork isolated");
+            var previous = tail.GetValue(fork);
+            typeof(ChaosCompositePower).GetProperty("FoolFirstArrowDislodged")!.SetValue(forkSnapshot, true);
+            stateType.GetMethod("Refresh")!.Invoke(fork, null);
+            check(!Equals(previous, tail.GetValue(fork)), "schema 8 first-arrow state changes the search key");
+        }
         var childGrowth = (int[])growth.GetValue(forkSnapshot)!;
         childGrowth[3] = 9;
         stateType.GetMethod("Refresh")!.Invoke(fork, null);

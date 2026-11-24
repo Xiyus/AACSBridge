@@ -33,6 +33,7 @@ internal static class ChaosCompositePowerMirror
     public static void Register()
     {
         PowerDynamicVarWarmup.RegisterAdaptedCanonicalPower<ChaosCompositePower>();
+        FoolCompositeEvents.Register();
         ModifyBlockMultiplicativeMirrors.Registry.Register<ChaosCompositePower>((p, c) =>
             c.Target == p.Owner && c.CardSource is not null && Read(c.Simulator, p).Snapshot.HasRule("first_card_block_doubled_each_turn")
                 && ((SimulatedCombatState)c.CombatState).GetBlockCardsPlayedThisTurn(p.Owner) - c.Simulator.GetPoweredBlockEvents(c.CardPlay) <= 0 ? 2m : 1m);
@@ -89,6 +90,7 @@ internal static class ChaosCompositePowerMirror
         PowerHiddenStateMirrors.Register<ChaosCompositePower>("aa6.definition", (s, p) => Read(s, p).DefinitionHash);
         PowerHiddenStateMirrors.Register<ChaosCompositePower>("aa6.profile", (s, p) => Read(s, p).ProfileHash);
         PowerHiddenStateMirrors.Register<ChaosCompositePower>("aa6.growth", (s, p) => Read(s, p).GrowthHash);
+        PowerHiddenStateMirrors.Register<ChaosCompositePower>("aa8.state", (s, p) => Read(s, p).SchemaExtensionHash);
         PowerHiddenStateMirrors.Register<ChaosCompositePower>("aa6.source", (s, p) => SourceLocation(p, s));
         PowerHiddenStateMirrors.Register<ChaosCompositePower>("aa6.budget", (s, p) =>
         {
@@ -115,6 +117,7 @@ internal static class ChaosCompositePowerMirror
             if (c.Creator?.Creature != p.Owner) return;
             Fire(p, c.Simulator, "card_generated", eventCard: c.Card);
             if (c.PreviewCard.Type == CardType.Status) Fire(p, c.Simulator, "status_generated", eventCard: c.Card);
+            if (c.PreviewCard is MegaCrit.Sts2.Core.Models.Cards.Sadness) Fire(p, c.Simulator, "sadness_generated", eventCard: c.Card);
         });
         AfterOrbChanneledMirrors.Registry.Register<ChaosCompositePower>((p, c) =>
         {
@@ -267,6 +270,7 @@ internal static class ChaosCompositePowerMirror
 
     internal static void ResetBudget(CombatPredictionSimulator simulator, bool choiceResume = false)
     {
+        FoolCardEvents.ResetBudget(simulator, choiceResume);
         if (simulator.State.CombatState is not SimulatedCombatState combat) return;
         foreach (var power in combat.EffectivePowers().OfType<ChaosCompositePower>())
         {
@@ -330,6 +334,7 @@ internal static class ChaosCompositePowerMirror
     {
         if (!BridgeBootstrap.IsReady) throw Unsupported("桥未完成全部初始化，拒绝部分适配预测");
         if (power.Owner?.Player is null) throw Unsupported("复合 Power Owner 不是玩家");
+        if (power.ActivationRootIndex >= 0) throw Unsupported("嵌套能力的独立激活范围尚未适配");
         var bound = ChaosCompositePredictionState.GetSourceCard(power);
         if (bound is not null && bound.Owner == power.Owner.Player && !bound.HasBeenRemovedFromState
             && simulator.State.FindCard(bound) is null)
@@ -354,15 +359,12 @@ internal static class ChaosCompositePowerMirror
             card.ResolvedStarXValue, card.CaptureOperationValuesForPower(), context.CardPlay.Target?.CombatId,
             card.RuntimeProfileId, card.EffectiveDefinitionPayload, deckIndex);
         ChaosCompositePredictionState.BindSource(power, card);
+        power.FoolAllMelodiesTriggered = combat.MelodyCount(card.Owner) == 3;
         AssertStartOrder(context.Simulator, power);
         combat.BeginCardPowerApplication(card);
         try
         {
             combat.ApplyClonedPower(power, card.Owner.Creature, 1, card.Owner.Creature);
-            if (power.HasRule("derivative_retain"))
-                foreach (var derivative in context.OwnerState.AllCards.Where(candidate =>
-                             candidate.Preview.Tags.Contains(MegaCrit.Sts2.Core.Entities.Cards.CardTag.Shiv)))
-                    derivative.MutablePreview.AddKeyword(CardKeyword.Retain);
         }
         finally { combat.CompleteCardPowerApplication(card); }
     }
@@ -377,6 +379,7 @@ internal static class ChaosCompositePowerMirror
             state.Refresh();
             return;
         }
+        FoolCompositeEvents.AfterPlayed(power, state, context);
         var isFirst = ChaosHistory.Finished(context.Simulator, state.OwnerPlayer!).Count() == 1;
         var countIndex = state.Snapshot.Definition.Card.Operations.ToList().FindIndex(op => op.Template == "CL:EveryCardsPlayedThisTurn");
         if (countIndex >= 0 && context.PreviewCard.Id != ChaosCardRegistry.Canonical(state.Snapshot.Character, state.Snapshot.Slot).Id)

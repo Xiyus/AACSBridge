@@ -25,6 +25,8 @@ internal static class GeneratedCardDamageChecks
             "recorded 0.3.146 damage behavior counts the prefix once");
         check(Equals(identify.Invoke(null, ["A07507E14A797A541562428ADF643475837B807B7D1E1E34C1423ACE8AA2FEC9"]), true),
             "recorded 0.3.153 damage behavior keeps generated-card counting independent of operation growth");
+        check(Equals(identify.Invoke(null, ["A9FFC3B22438CB6E211EFA206CFDCB3A228CAD88E111C1B9DCAD81F4A7E36354"]), true),
+            "recorded 0.3.165 damage behavior keeps generated-card counting once despite new Fool modifiers");
         check(identify.Invoke(null, ["unrecognized-behavior"]) is null,
             "unknown damage behavior cannot authorize the generated-card modifier");
         var validate = bridge.GetType("AutoAnthonyCombatSolverBridge.CombatSolver.ChaosCardOnPlayMirror")!

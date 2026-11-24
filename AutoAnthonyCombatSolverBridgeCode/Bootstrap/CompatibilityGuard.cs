@@ -26,9 +26,9 @@ public sealed record CompatibilityReport(
     IReadOnlyList<string> Notes)
 {
     public bool ForceConservativePlayability { get; init; }
-    public const string MinimumAutoAnthonyVersion = "0.3.137";
+    public const string MinimumAutoAnthonyVersion = "0.3.165";
     public const string TestedAutoAnthonyVersion = "0.3.139";
-    public const string MinimumCombatSolverVersion = "0.50.1";
+    public const string MinimumCombatSolverVersion = "0.51.9";
     public const string TestedCombatSolverVersion = "0.50.1";
 }
 
@@ -48,8 +48,11 @@ public static class CompatibilityGuard
     private static readonly (string Type, string[] Members)[] AutoAnthonyContract =
     [
         ("AutoAnthony.ChaosCardModel", ["Generated", "Definition", "AfterCardEnteredCombat", "OnPlay", "IsClone",
+            "ExtraAim", "_requestedPostPlayPile", "_postPlayExhaustMovePile", "RequestPostPlayMove", "SetPostPlayTransformation",
             "OperationAmount", "CapturedExternalDamageBonus", "ExtraDamage", "ExtraBlock", "IsUpgraded", "HasStarCostX", "EnergyCost",
             "SetResolvedXValues", "ResolvedEnergyXValue", "ResolvedStarXValue"]),
+        ("AutoAnthony.Patches.CharacterPoolPatchRouting", ["ActivePoolFor"]),
+        ("ChaosCardGenerator.FoolComponentRules", ["FindTheShotExhaustSource"]),
         ("AutoAnthony.ChaosCardDefinition", ["Slot", "Card", "RuntimeSpecs", "UpgradeValueSlots"]),
         ("AutoAnthony.ChaosCardRegistry", ["IsGeneratedCardId", "TryGetGeneratedCardSlot", "Types", "TypesFor"]),
         ("AutoAnthony.ChaosRunDefinitions", ["ForSlot", "GetCards", "GetAllCards"]),
@@ -61,7 +64,8 @@ public static class CompatibilityGuard
             "RollingGrowthOwner", "DoomThresholdMultiplier", "GeneratedCardChoiceCandidateCount",
             "ExecutableDerivativeDiscardCount"]),
         ("AutoAnthony.ChaosDerivativeResolver", ["Create", "Definition", "Matches"]),
-        ("AutoAnthony.ChaosCompositePower", ["Definition", "Configure", "FireTriggers", "ConfigureTinkered",
+        ("AutoAnthony.ChaosCompositePower", ["ActivationRootIndex", "ConsumedFoolDeathTriggers", "FoolFirstArrowDislodged", "FoolAllMelodiesTriggered",
+            "OwnedOperations", "OwnsOperation", "Definition", "Configure", "FireTriggers", "ConfigureTinkered",
             "CaptureMultiplayerState", "HasLiveEffects", "CapturedOperationValues", "WaitForNextTurn", "RemainingTurnTriggers",
             "IgnoreArmingCardPlay", "SourceTinkeredDefinitionPayload", "SourceUpgraded", "Permanent", "EffectiveOperationAmount",
             "HasRule", "RuleAmount", "TurnLimitedTriggerExpired", "EffectivePowerOperations", "EffectiveDescriptionOperations",
@@ -91,8 +95,14 @@ public static class CompatibilityGuard
         ("CombatSolver.PredictionModPatchAudit", ["CaptureCardOnPlay", "RegisterAdaptedMonsterMachine"]),
         ("CombatSolver.SimulatedCombatState", ["Apply", "ApplyPower", "GetPower", "GetAmount", "ResolveActionCardChoice",
             "ContinueAutoPrePlay", "ContinueScheduledAutoPlays", "ContinueBeforeHandDraw", "ReturnsToHandAfterPlaying",
+            "ApplyReturningCardBeforeHandDraw", "MelodyCount", "PlayedMelody", "IsFirstMelodyPlay", "TarotPool", "Rules", "GetSadnessGeneratedBeforePrediction",
             "ApplyTemporaryStrengthLoss", "ApplyTemporaryStrengthGain", "ApplyTemporaryDexterity", "BeginCardPowerApplication", "CompleteCardPowerApplication",
             "AfterCardEnteredCombat", "_rootHistory", "_activeCardExecutionDeaths", "_returnToHandNextTurn"]),
+        ("CombatSolver.Engine.InCombat.Mirrors.Hooks.TurnStart.BeforeHandDrawMirrors", ["Register"]),
+        ("CombatSolver.Engine.InCombat.Mirrors.Hooks.ArrowMirrors", ["Shot", "Dislodged", "Impaled"]),
+        ("CombatSolver.Engine.InCombat.Mirrors.Hooks.Attack.AimPowerMirrors", ["ModifyDamageAdditive"]),
+        ("CombatSolver.Engine.InCombat.Simulation.SimPlayerCombatState", ["GainArrowSlot"]),
+        ("CombatSolver.Engine.Common.PredictionUtils", ["CloneCardStateForSimulation"]),
         ("CombatSolver.CardChoiceSupport", ["Apply", "Find", "RemoveTransformedCard", "AddTransformedCard"]),
         ("CombatSolver.Engine.InCombat.Mirrors.Cards.CardResultLocationMirrors", ["Registry"]),
         ("CombatSolver.HandObservationPatch", ["Prefix"]),
@@ -115,10 +125,10 @@ public static class CompatibilityGuard
         ("CombatSolver.Engine.InCombat.Mirrors.Cards.CardIsPlayableMirrorContext", []),
         ("CombatSolver.Engine.InCombat.Simulation.CombatPredictionSimulator",
             ["Damage", "GainBlock", "GainEnergy", "LoseEnergy", "GainStars", "Draw", "Shuffle", "Discard", "Exhaust", "Heal", "Kill", "Upgrade",
-             "AddGeneratedCardToCombat", "AddGeneratedCardsToCombat", "GetMaxHandSize"]),
+             "AvailableArrows", "ImpaledBy", "ShootArrowAt", "DislodgeArrow", "AddGeneratedCardToCombat", "AddGeneratedCardsToCombat", "GetMaxHandSize"]),
         ("CombatSolver.Engine.Common.PredictedCard", ["Original", "Preview", "MutablePreview"]),
         ("CombatSolver.Engine.InCombat.Extensions.CombatCardGenerationExtensions",
-            ["GetDistinctUnlockedColorlessForCombat", "GetDistinctUnlockedCharacterCardsForCombat", "GetUnlockedCharacterCardsForCombat", "GetDistinctForCombat", "CreateRandomCardForTransform"]),
+            ["TransformationOptionPool", "GetForCombat", "GetDistinctUnlockedColorlessForCombat", "GetDistinctUnlockedCharacterCardsForCombat", "GetUnlockedCharacterCardsForCombat", "GetDistinctForCombat", "CreateRandomCardForTransform"]),
         // 扩展方法不在类型成员上，必须挂在其静态类的契约条目里检查（CreateClone/Simulate/SetToFreeThisTurn
         // 均为扩展方法——前三次实机测试各抓过一次此类契约错误）
         ("CombatSolver.Engine.InCombat.Simulation.CombatPredictedCardExtensions", ["CreateClone", "SetToFreeThisTurn", "SetToFreeThisCombat"]),
@@ -155,7 +165,8 @@ public static class CompatibilityGuard
         VerifyCompositeSeams(aa, cs, csAssembly, failures);
         var drift = new List<string>();
         DetectBehaviorDrift(aa, cs, csAssembly, drift);
-        foreach (var warning in drift) notes.Add($"兼容性提示：{warning}");
+        foreach (var warning in drift.Take(12)) notes.Add($"兼容性提示：{warning}");
+        if (drift.Count > 12) notes.Add($"行为基线共 {drift.Count} 处差异，启动日志列出前 12 处。");
         var conservative = RequiresConservativeMode(aa.ManifestVersion, cs.ManifestVersion, drift.Count);
         if (conservative) notes.Add("依赖版本或行为基线不匹配：桥继续加载，强制保守排除未适配卡；AA_BRIDGE_STRICT 不覆盖此模式。行为等价仍需复测。");
         return new CompatibilityReport(failures.Count == 0, aa, cs, failures, notes)
@@ -228,7 +239,6 @@ public static class CompatibilityGuard
             ("CombatSolver.PersistentPowerSupport", "TriggerAfterSideTurnStart", "System.Boolean", 5),
             ("CombatSolver.EndTurnPowerSupport", "TriggerRegular", "System.Boolean", 5),
             ("CombatSolver.ContinuationStamp", "AppendPowers", "System.Void", 3),
-            ("CombatSolver.ContinuationStamp", "AppendCard", "System.Void", 3),
             ("CombatSolver.CombatBeamSolver", "CaptureCardStateFingerprintForTesting", "CombatSolver.StateFingerprint", 1),
             ("CombatSolver.Engine.InCombat.Mirrors.HookMirrors", "AfterCardExhausted", "System.Void", 3),
             ("CombatSolver.PowerLifecycleSupport", "ResolvePowerAmountChanges", "System.Void", 2),
@@ -244,6 +254,17 @@ public static class CompatibilityGuard
                             && m.GetParameters().Length == count).ToArray();
             if (methods?.Length != 1) failures.Add($"0.6.0 接缝签名不匹配：{typeName}.{name}。");
         }
+        if (FindContinuationCardMethod(solver) is null)
+            failures.Add("求解器缺少续算接口 ContinuationStamp.AppendCard(StringBuilder, CardModel, bool, CardModel)。");
+    }
+
+    internal static MethodInfo? FindContinuationCardMethod(Assembly solver)
+    {
+        var card = FindLoadedAssembly("sts2")?.GetType("MegaCrit.Sts2.Core.Models.CardModel");
+        if (card is null) return null;
+        var method = solver.GetType("CombatSolver.ContinuationStamp")?.GetMethod("AppendCard", AllMembers,
+            [typeof(System.Text.StringBuilder), card, typeof(bool), card]);
+        return method is { IsStatic: true } && method.ReturnType == typeof(void) ? method : null;
     }
 
     private static void VerifyBehavior(Assembly assembly, List<string> failures)
