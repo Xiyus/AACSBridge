@@ -1,13 +1,13 @@
-# Bridge contract checks
+# Legacy mirror contract checks
 
-Run against the installed AutoAnthony, CombatSolver and game binaries. Configure
+Run against game 0.113.1, AutoAnthony 0.3.165 and CombatSolver 0.51.9. Configure
 `Directory.Build.props` and `LocalDependencies.props` first; both stay local and are ignored by Git.
 The checks do not execute a live combat or install the Mod.
 
 From the repository root:
 
 ```powershell
-dotnet run --project tests/BridgeChecks -p:SkipModDeploy=true -- `
+dotnet run --project tests/BridgeChecks -p:LegacySourceBuild=true -p:SkipModDeploy=true -- `
   '<game>/data_sts2_windows_x86_64' `
   '<AutoAnthony DLL directory>' `
   '<CombatSolver DLL directory>' `
@@ -19,7 +19,7 @@ dotnet run --project tests/BridgeChecks -p:SkipModDeploy=true -- `
 The trailing directories resolve runtime dependencies. Original binaries are loaded at runtime;
 publicization only changes compile-time visibility.
 
-The November 2026 release passed 487 checks. The suite also exercises Fool arrows, Aim, melodies, costs, card choices, native pile operations, schema 8 and pending post-play state across forks. Use the game 0.113.1, AutoAnthony 0.3.165 and CombatSolver 0.51.9 binaries for the current release.
+The December 2026 package passed 487 checks using its embedded November bridge and the legacy dependencies. The suite also exercises Fool arrows, Aim, melodies, costs, card choices, native pile operations, schema 8 and pending post-play state across forks. For CombatSolver 1.0.6 use `tests/HotBridgeChecks`.
 
 The 2026-10-30 release passed 237 checks against AutoAnthony 0.3.153 and CombatSolver 0.50.1, covering supported/rejected RuntimeSpec shapes, installed
 catalog admission, compatibility drift, actual mirror/Harmony registrations, fork isolation,
@@ -44,4 +44,4 @@ To update the behavior baseline after reviewing a dependency change, set `AA_BRI
 to `docs/compatibility-behavior-baseline.json` and add `--write-compat-baseline` before the dependency
 arguments. Rebuild, then rerun the normal checks. Runtime and normal tests never refresh the baseline.
 
-Build without deploying: `dotnet build -c Release -p:SkipModDeploy=true`.
+Build the legacy source without deploying with `dotnet build -c Release -p:LegacySourceBuild=true -p:SkipModDeploy=true`.

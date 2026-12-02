@@ -54,8 +54,8 @@
             守卫已逐成员核验这些 internal 入口存在，版本漂移时 fail-closed。 -->
     <ItemGroup>
         <PackageReference Include="Krafs.Publicizer" Version="2.3.0" PrivateAssets="All"/>
-        <Publicize Include="CombatSolver" IncludeVirtualMembers="false" IncludeCompilerGeneratedMembers="false" />
-        <Publicize Include="AutoAnthony" IncludeVirtualMembers="false" IncludeCompilerGeneratedMembers="false" />
+        <Publicize Include="CombatSolver" IncludeVirtualMembers="false" IncludeCompilerGeneratedMembers="false" Condition="'$(LegacySourceBuild)' == 'true'" />
+        <Publicize Include="AutoAnthony" IncludeVirtualMembers="false" IncludeCompilerGeneratedMembers="false" Condition="'$(LegacySourceBuild)' == 'true'" />
     </ItemGroup>
 
     <ItemGroup>
@@ -70,6 +70,9 @@
         <Compile Remove="images/**" />
         <Compile Remove=".research/**" />
         <Compile Remove="tests/**" />
+        <Compile Remove="HotKernel/**" />
+        <Compile Remove="Loader/**" Condition="'$(LegacySourceBuild)' == 'true'" />
+        <Compile Remove="AutoAnthonyCombatSolverBridgeCode/**" Condition="'$(LegacySourceBuild)' != 'true'" />
         <EmbeddedResource Remove="AutoAnthonyCombatSolverBridge/**" />
         <EmbeddedResource Remove="materials/**" />
         <EmbeddedResource Remove="shaders/**" />
@@ -77,12 +80,18 @@
     </ItemGroup>
 
     <ItemGroup>
-        <EmbeddedResource Include="docs/compatibility-behavior-baseline.json" LogicalName="BridgeBehaviorBaseline.json" />
+        <EmbeddedResource Include="docs/compatibility-behavior-baseline.json" LogicalName="BridgeBehaviorBaseline.json" Condition="'$(LegacySourceBuild)' == 'true'" />
         <None Condition="Exists('Directory.Build.props')" Include="Directory.Build.props"/>
         <None Include=".gitignore" />
         <None Include="AutoAnthonyCombatSolverBridge.json" />
         <None Include="project.godot"/>
         <None Include="AutoAnthonyCombatSolverBridge/**" />
+    </ItemGroup>
+
+    <ItemGroup Condition="'$(LegacySourceBuild)' != 'true'">
+        <ProjectReference Include="HotKernel/AACSBridge.Hot.csproj" ReferenceOutputAssembly="false" />
+        <EmbeddedResource Include="HotKernel/bin/$(Configuration)/net9.0/AACSBridge.Hot.dll" LogicalName="Bridge.Hot.dll" />
+        <EmbeddedResource Include="compat/bridge-0.114.515.br" LogicalName="Bridge.Legacy.br" />
     </ItemGroup>
 
     <Target Name="CheckDependencyPaths" >

@@ -11,22 +11,22 @@ Slay the Spire 2 的纯代码 Bridge Mod（id：`AutoAnthonyCombatSolverBridge`�
 
 ## 当前状态
 
-工坊版 `0.114.515` 适配游戏 `0.113.1`、AutoAnthony `0.3.165` 和 CombatSolver `0.51.9`。
-新增愚者的射箭、瞄准、旋律、悲伤、选牌与自动出牌预测。修正回合开始时重复获得 Vigor、
-选牌后牌堆顺序和变形卡池，并将待移动、待变形和复合能力状态纳入搜索与续算。
-487 项离线检查通过。Steam 启动验证登记了 606 个卡类型、273 个翻译键。
-六个角色目录共 544 项，511 项通过单项检查，其余 33 项搭配所需操作后通过结构检查。
-完整卡组的战斗预测仍需按实际对局验证。
+工坊版 `0.114.516` 适配游戏 `0.114.0`、AutoAnthony `0.3.174`、CombatSolver `1.0.6` 和 RitsuLib `0.6.16`。
 
-它不生成新内容，也不修改两个原 Mod。它做的事只有一条链：
+新版求解器更换了战斗引擎。桥读取 AutoAnthony 的结构化操作，在 C# HotKernel 中预测已验证的即时伤害、多段攻击、格挡、抽牌、资源和部分状态效果。生成牌保留自己的 ID、升级状态、费用和牌堆位置。包含这类牌的搜索使用 C# 后端。
 
-```
-AutoAnthony 生成牌 → 读取结构化 OperationRuntimeSpec → 翻译成 CombatSolver 的预测行为 → CombatSolver 正常搜索
-```
+新内核目前覆盖旧版能力的一部分。选牌、复合能力、愚者箭事件等旧镜像的支持范围仅适用于旧引擎。下表给出编译层的检查口径，实际准入还取决于升级变化、实例状态和当前战斗。
 
-不解析卡牌中文/英文描述——AutoAnthony 官方契约（`COMPONENT_API.md`）明确
-`OperationRuntimeSpec`（Opcode / Variant / Target / Zones / Flags / ValueSlots /
-Condition / Trigger）才是执行来源，本地化文本只是输出投影。
+| AutoAnthony 0.3.174 检查对象 | 可编译 | 仅保留在牌堆并排除手动打出 | 拒绝捕获 |
+|---|---:|---:|---:|
+| 七个目录中的 544 项组件，按单项构造 | 87 | 416 | 41 |
+| 固定种子 614 在七个目录生成的 490 张整牌 | 72 | 361 | 57 |
+
+发布包通过了 79 项新内核检查和 487 项旧镜像检查。隔离存档中，六个角色共八场战斗达到预设出牌及胜利条件。铁甲战士实际打出了普通和升级生成牌，两回合样例中只搜索一次、第二回合复用计划。其余五个角色验证了手中有生成牌时仍可打出原版攻击牌。
+
+另有两个样例因未适配的持有效果或选牌操作而停止求解。猎人仅有生成牌 `CHAOS_SILENT_CARD026` 的样例中，求解器没有出牌，预测落败，实际在第九回合落败。加入原版打击后，同一遭遇首回合获胜。
+
+兼容包内保留了上一版镜像引擎，供游戏 `0.113.1`、AutoAnthony `0.3.165`、CombatSolver `0.51.9` 的组合使用。归档来自本项目工坊版 `0.114.515`（源码提交 `68f6f60`），Brotli 解压后 DLL 的 SHA-256 为 `7594849DEA075CEB961C850602654198E968CA3EA7568C80498AD7F7FDE08468`。
 
 ## 安装
 
@@ -37,19 +37,13 @@ Condition / Trigger）才是执行来源，本地化文本只是输出投影。
 
 ## 保守排除策略
 
-超出支持矩阵的卡牌在模拟中按**不可打出**处理，减少使用未适配效果的风险。
-已准入的效果仍可能存在实现偏差，保守排除不能保证全部预测正确。设置环境变量 `AA_BRIDGE_STRICT=1` 可关闭该模式
-（矩阵外卡打出时搜索中止，fail-closed）。
+- 已支持的生成牌正常参与搜索。仅在打出时产生未支持效果的牌保留在原牌堆，求解器可继续选择其他牌。
+- 强制打出未适配牌，或使用包含不明效果的生成池时，停止对应搜索分支。遇到持牌时即会生效的未支持被动、未知能力或无法导入的实例时，停止捕获这场战斗。日志给出原因。
+- 更换依赖版本后继续检查实际接口、运行时规格及整卡形状。新版引擎始终启用保守排除。日志中的 `HotKernel 适配已登记` 表示新适配层已加载。
 
-## 兼容性
+## 旧引擎适配记录
 
-| 组件 | 历史行为基线 | 本次验证版本 |
-|---|---|---|
-| Slay the Spire 2 | 0.111.0 | 0.113.1 |
-| AutoAnthony | 0.3.139 | 0.3.165 |
-| CombatSolver | 0.50.1 | 0.51.9 |
-
-当前组合仍使用保守排除。桥按实际接口及整张牌的操作组合判定准入。带独立激活范围的嵌套能力会被排除。
+`0.114.515` 在游戏 `0.113.1`、AutoAnthony `0.3.165` 和 CombatSolver `0.51.9` 上通过 487 项离线检查，启动时登记了 606 个卡类型和 273 个翻译键。旧版实现包含愚者射箭、旋律、选牌、复合能力与续算指纹。下列早期版本记录描述这一套镜像引擎。
 
 **0.3.153 适配候选（2026-10-30）**：支持新版逐项伤害成长与复合 Power 的 schema 6。
 成长按伤害操作分别记录，在普通出牌和延迟触发时执行；状态分叉、搜索指纹和续算对比均包含这些成长值。
@@ -87,7 +81,7 @@ MVID 与 SHA256，并审计相关 Harmony 补丁。版本号或哈希变化不�
 **依赖缺失、必要接口或 RuntimeSpec schema 不兼容 → 桥整体禁用**（日志
 逐条列出失败原因），游戏本身不受影响。
 
-## 工作原理
+## 旧镜像引擎的工作原理
 
 - **镜像注册**（`CombatSolverRegistrar`）：反射枚举全部具体 Chaos 卡类（500+ 个
   sealed 类），逐个登记 OnPlay / IsPlayable / 选牌镜像。CombatSolver 按精确运行时
@@ -120,6 +114,16 @@ dotnet build -c Release
 构建成功后自动复制 dll/json/pdb 到 `<游戏>\mods\AutoAnthonyCombatSolverBridge\`。
 纯代码改动 Build 即可，无需 Publish/PCK（`has_pck: false`）。
 
+本地构建时传入 `-p:SkipModDeploy=true` 可跳过安装。新内核的离线检查使用游戏和工坊安装的原始 DLL，运行示例如下。
+
+```powershell
+dotnet run --project tests/HotBridgeChecks -c Release -- `
+  '<游戏>/data_sts2_windows_x86_64' '<AutoAnthony 目录>' '<CombatSolver 目录>' `
+  '<RitsuLib>/compat/0.114.0' '<RitsuLib>/shared' '<RitsuLib>'
+```
+
+旧引擎的编译与检查步骤见 [BridgeChecks](tests/BridgeChecks/README.md)。
+
 引用规则：两个 Mod 的 DLL 均 `Private=false`——桥只引用，绝不把它们打进自己的
 发布包，否则会出现程序集重复加载。发布包只含本 Mod 的 dll + json。
 
@@ -127,7 +131,11 @@ dotnet build -c Release
 
 ```
 AutoAnthonyCombatSolverBridge/
-├── AutoAnthonyCombatSolverBridgeCode/
+├── Loader/                            # 按实际求解器接口加载对应实现
+├── HotKernel/                         # 新引擎编译、战斗导入与后端路由
+├── compat/                            # Brotli 压缩的 0.114.515 桥接 DLL
+├── tests/HotBridgeChecks/             # 新内核与实际依赖的离线检查
+├── AutoAnthonyCombatSolverBridgeCode/  # 旧镜像引擎源码
 │   ├── MainFile.cs                    # [ModInitializer] 入口
 │   ├── Bootstrap/                     # 守卫与启动（CompatibilityGuard / 行为契约基线）
 │   ├── AutoAnthony/                   # AutoAnthony 公共 API 接缝 + RuntimeSpec 读取

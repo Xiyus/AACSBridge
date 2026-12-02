@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../Sts2PathDiscovery.props" />
+  <Import Project="../LocalDependencies.props" Condition="Exists('../LocalDependencies.props')" />
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);MSB3270</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="AutoAnthony" HintPath="$(AutoAnthonyDllDir)/AutoAnthony.dll" Private="false" />
+    <Reference Include="CombatSolver" HintPath="$(CombatSolverDllDir)/CombatSolver.dll" Private="false" />
+    <Reference Include="sts2" HintPath="$(Sts2DataDir)/sts2.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(Sts2DataDir)/0Harmony.dll" Private="false" />
+    <Reference Include="GodotSharp" HintPath="$(Sts2DataDir)/GodotSharp.dll" Private="false" />
+    <PackageReference Include="Krafs.Publicizer" Version="2.3.0" PrivateAssets="All" />
+    <Publicize Include="CombatSolver" IncludeVirtualMembers="false" IncludeCompilerGeneratedMembers="false" />
+    <Publicize Include="AutoAnthony" IncludeVirtualMembers="false" IncludeCompilerGeneratedMembers="false" />
+    <InternalsVisibleTo Include="HotBridgeChecks" />
+  </ItemGroup>
+</Project>
