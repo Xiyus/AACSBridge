@@ -147,7 +147,7 @@ internal static partial class ChaosDirect
             }
             int amount = op.ReadCurrentEnergy ? s.Energy : op.Amount.Resolve(energyX, starX);
             int hits = op.Hits.Resolve(energyX, starX);
-            if (op.Variant == "T:D_EnergyX" && op.Anchor > 0 && hits >= op.Anchor) hits = checked(2 * hits);
+            if (op.Kind == DirectKind.Damage && op.Anchor > 0 && hits >= op.Anchor) hits = checked(2 * hits);
             if (op.Variant == "aim" && !op.Amount.EnergyX && !op.Amount.StarX)
                 amount = checked(amount + ChaosInstanceGrowth.Aim(def, in card));
             // A composite executes on a newly materialized card while source-mutating effects
@@ -168,19 +168,12 @@ internal static partial class ChaosDirect
                     ChaosTurnRules.ArmNested(ref s,ref cold,rules,scratch,in card,op.Anchor,target,powerIdentity,rawEnergyX,rawStarX);
                     break;
                 case DirectKind.Proxy:
-                    if (op.Variant is "I:ProxyAtomic_Tempest" or "I:ProxyAtomic_Voltaic")
-                    {
-                        int channels = op.Variant == "I:ProxyAtomic_Voltaic"
-                            ? ChaosChoices.PreviousChannels(in s, (HotOrbId)op.Amount.Resolve(0, 0)) : amount;
-                        var channel = op.Choice with { Count = channels };
-                        if (triggered) ChaosChoices.ExecuteTriggered(channel, ref s, ref cold, rules, scratch, in card, target, eventCardUid, ref resolved);
-                        else ChaosChoices.ExecuteFromSource(channel, ref s, ref cold, rules, scratch, in card, target, ref resolved);
-                        break;
-                    }
-                    ChaosProxyEffects.Execute(op, ref s, ref cold, rules, scratch, energyX, starX, cardIndex - s.PlayStart);
+                    ChaosProxyEffects.Execute(op, ref s, ref cold, rules, scratch);
                     break;
                 case DirectKind.Choice:
-                    var selection = ChaosChoices.ResolveAmount(op.Choice,energyX,starX,multiplier);
+                    var selection = op.Variant == "previous_channels"
+                        ? op.Choice with { Count = ChaosChoices.PreviousChannels(in s, (HotOrbId)op.Amount.Value) }
+                        : ChaosChoices.ResolveAmount(op.Choice, energyX, starX, op.GateOnly ? 1 : multiplier);
                     if (triggered) ChaosChoices.ExecuteTriggered(selection, ref s, ref cold, rules, scratch, in card, target, eventCardUid, ref resolved);
                     else ChaosChoices.ExecuteFromSource(selection, ref s, ref cold, rules, scratch, in card, target, ref resolved);
                     break;
@@ -218,8 +211,8 @@ internal static partial class ChaosDirect
                     }
                     break;
                 case DirectKind.Damage:
-                    if (op.Variant == "CL:DamageEqualCardsPlayedCombat") amount = s.HistoryFinishedPlays;
-                    if (op.Variant == "NCR:DoomScaledDamage") amount = TargetPower(in s, rules, target, HotPowerId.DoomPower);
+                    if (op.Variant == "cards_played_combat") amount = s.HistoryFinishedPlays;
+                    if (op.Variant == "target_doom") amount = TargetPower(in s, rules, target, HotPowerId.DoomPower);
                     int damageIndex = originalIndices == null ? i : originalIndices[i];
                     amount = checked(amount + ChaosInstanceGrowth.Damage(def,in card) + (powerIdentity > 0
                         ? ChaosTurnRules.RollingDamage(in s, rules,powerIdentity,damageIndex)
@@ -238,12 +231,11 @@ internal static partial class ChaosDirect
                     {
                         // The original proxy and rolling handlers issue their commands without
                         // assigning the results to LastDamageDealt or LastAttackKilled.
-                        bool recordsResult = op.Variant is not ("N:ProxyDamage_Atomic_StarX_Stardust" or
-                            "T:ProxyDamage_Atomic_EnergyX_Eradicate" or "T:ProxyDamage_Atomic_Poke" or "CL:RollingAllDamage");
+                        bool recordsResult = op.Variant is not ("proxy_damage" or "rolling_damage");
                         int dealt = lastDamage;
                         bool killed = attackKilled;
                         Damage(ref s, ref cold, rules, scratch, in card, cardIndex, op.Target, target, amount, hits, plan,
-                            op.Variant == "CL:RollingAllDamage" || triggered && !powered && recordsResult && op.Variant != "NCR:DoomScaledDamage",
+                            op.Variant == "rolling_damage" || triggered && !powered && recordsResult && op.Variant != "target_doom",
                             ref killed, ref dealt);
                         if (recordsResult) { attackKilled = killed; lastDamage = dealt; }
                     }
@@ -409,6 +401,7 @@ internal static partial class ChaosDirect
     {
         ushort id = (ushort)op.Native.Arg0;
         if (op.Variant == "negative_x") amount = -amount;
+        if (op.Variant == "at_least_one") amount = Math.Max(1, amount);
         if (op.Variant == "double_hang")
         {
             int hang = TargetPower(in s,rules,target,HotPowerId.HangPower);

@@ -76,7 +76,7 @@ internal static partial class ChaosDirect
         for (int i = 0; i < ops.Length; i++)
         {
             var modifier = ops[i];
-            if (modifier.Scope != OperationScope.Modifier || ChaosPassiveCatalog.IsRuntimeMarker(ops, i) ||
+            if (modifier.Scope != OperationScope.Modifier || ChaosOperationCatalog.IsRuntimeMarker(ops, i) ||
                 CardEffectRules.IsDependencyPrefix(modifier) ||
                 !ChaosOperationExecutor.DamageModifierSharesResolution(ops, i, index)) continue;
             if (modifier.RuntimeSpec?.Values.Any(v => v.Source is not ("fixed" or "energy_x" or "star_x")) != false) return null;

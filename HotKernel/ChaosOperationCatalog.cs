@@ -3,20 +3,40 @@ using ChaosCardGenerator;
 
 namespace AutoAnthonyCombatSolverBridge.HotKernel;
 
-internal static class ChaosPassiveCatalog
+internal static class ChaosOperationCatalog
 {
+    private static bool RunsOnPlay(OperationRuntimeSpec spec) => spec.Opcode != "combat_rule" &&
+        spec.Trigger?.Kind is not ("self_exhausted" or "turn_end_if_self_in_exhaust" or
+            "turn_start_if_self_in_exhaust" or "arrow_shot_if_self_in_discard");
+
+    internal static bool IsKnownFormOperation(GeneratedCard card, bool upgraded, int index, GeneratorOperation op) =>
+        IsKnown(op) || ChaosChoices.IsSelectorMarker(op) ||
+        upgraded && ChaosChoices.IsGeneratedUpgradeShape(card, index, op);
+
+    internal static bool HasExactOnPlayShape(GeneratorOperation op) => IsKnown(op, exactOnPlayOnly: true);
+
     // AA creates some shapes after selecting an embedded atom. Reproduce those exact
     // transformations rather than ignoring flags on arbitrary mod-provided operations.
-    internal static bool IsKnown(GeneratorOperation op)
+    internal static bool IsKnown(GeneratorOperation op, bool exactOnPlayOnly = false)
     {
-        if (op.RuntimeSpec is not { SchemaVersion: 1 } live || ChaosEffectContract.HasExternalHandler(op)) return false;
+        if (op.RuntimeSpec is not { SchemaVersion: 1 } live) return false;
         if (ChaosImmediateEffects.Handles(live)) return ChaosEffectContract.IsImmediate(op);
-        if (ChaosPassiveRules.HasRule(op.Template) &&
+        if (!ChaosPileEffects.Handles(op) && !ChaosRandomGeneration.IsStructured(op) &&
+            !ChaosOperationExecutor.RequiresOriginalOperationRoute(op.Template) && ComponentRuntimeApi.HasRoute(live.Opcode, live.Variant)) return false;
+
+        var atoms = ChaosEffectContract.ReviewedAtoms[op.Template];
+        bool passive = ChaosPassiveRules.HasRule(op.Template);
+        if (!passive && op.Scope != OperationScope.AbilityRule && RunsOnPlay(live))
+            foreach (var atom in atoms)
+                if (atom.Scope == op.Scope && atom.RequiresSingleTarget == op.RequiresSingleTarget &&
+                    ChaosEffectOperands.Same(live, OperationRuntimeSpecCompiler.GetOrCompile(atom))) return true;
+        if (exactOnPlayOnly) return false;
+        if (passive &&
             (op.OrbSourceId != null || op.OrbOutputId != null || op.DerivativeId != null ||
              op.DerivativeEnchantmentId != null || op.DerivativeEnchantmentAmount.HasValue ||
              live.Values.Any(v => v.Source != "fixed" || v.Offset != 0 || v.BaseValue is < 0 or > short.MaxValue))) return false;
 
-        foreach (var atom in ChaosEffectContract.ReviewedAtoms[op.Template])
+        foreach (var atom in atoms)
         {
             if (op.Scope != atom.Scope || op.RequiresSingleTarget != atom.RequiresSingleTarget) continue;
             var expected = OperationRuntimeSpecCompiler.GetOrCompile(atom);
@@ -68,9 +88,7 @@ internal static class ChaosPassiveCatalog
             if (!ChaosEffectOperands.Same(live, expected)) continue;
             // Card-owned callbacks are admitted only with their installed solver implementation.
             // All 0.3.174 AbilityRule atoms are applied/armed inside ChaosOperationExecutor.Play.
-            return ChaosPassiveRules.HasRule(op.Template) || op.Scope == OperationScope.AbilityRule ||
-                expected.Opcode != "combat_rule" && expected.Trigger?.Kind is not ("self_exhausted" or
-                    "turn_end_if_self_in_exhaust" or "turn_start_if_self_in_exhaust" or "arrow_shot_if_self_in_discard");
+            return passive || op.Scope == OperationScope.AbilityRule || RunsOnPlay(expected);
         }
         return false;
     }

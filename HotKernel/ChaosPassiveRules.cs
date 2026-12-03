@@ -41,7 +41,7 @@ internal static partial class ChaosPassiveRules
     {
         delta = 0;
         if (card.ExtraDamage == 0) return true;
-        if (!ChaosPassiveCatalog.ProjectsDrawDamage(card.Generated.Operations,card.Generated) ||
+        if (!ChaosOperationCatalog.ProjectsDrawDamage(card.Generated.Operations,card.Generated) ||
             card.ExtraDamage < 0 && ChaosCallbackRoutes.DrawDamage.Sign >= 0) return false;
         delta = (short)Math.Clamp(card.ExtraDamage,short.MinValue,short.MaxValue);
         return true;
@@ -83,7 +83,7 @@ internal static partial class ChaosPassiveRules
             if (kind == Rule.None || kind == Rule.SkillCost && attackCost ||
                 kind is Rule.AttackCost or Rule.SkillCost or Rule.HighCostReturn && result.Any(x => x.Rule == kind)) continue;
             if (kind == Rule.ExhaustSelf && !CardEffectRules.IsSelfExhaustEventTrigger(op)) continue;
-            if (kind == Rule.DrawDamage && !ChaosPassiveCatalog.ProjectsDrawDamage(ops,card,upgraded)) kind = Rule.UnsupportedDrawDamage;
+            if (kind == Rule.DrawDamage && !ChaosOperationCatalog.ProjectsDrawDamage(ops,card,upgraded)) kind = Rule.UnsupportedDrawDamage;
             int amount = Amount(op);
             if (kind == Rule.HighCostReturn)
                 amount = op.Parameters.TryGetValue("triggerIndex", out int parent) && (uint)parent < i ? Amount(ops[parent]) : 2;
@@ -111,7 +111,7 @@ internal static partial class ChaosPassiveRules
         {
             var op = ops[i];
             if (!op.Parameters.TryGetValue("triggerIndex", out int parent) || parent != root) continue;
-            if (!ChaosPassiveCatalog.IsSimpleExhaustPayload(ops, i)) return null;
+            if (!ChaosOperationCatalog.IsSimpleExhaustPayload(ops, i)) return null;
             var step = ChaosImmediateEffects.Compile(type, op, new(Amount(op)), triggered: true);
             if (step is not ({ Kind: DirectKind.Block } or { Kind: DirectKind.Native, Native.Op: HotCardOpKind.GainEnergy }))
                 return null;

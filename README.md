@@ -11,12 +11,26 @@ Slay the Spire 2 的纯代码 Bridge Mod（id：`AutoAnthonyCombatSolverBridge`�
 
 ## 安装与兼容版本
 
-当前工坊版本为 **0.114.525**。已在《Slay the Spire 2》`0.114.0`、AutoAnthony `0.3.174`、CombatSolver `1.0.6` 和 RitsuLib `0.6.16` 上验证。
+当前源码和 Steam 创意工坊版本均为 **0.114.526**。本地测试使用《Slay the Spire 2》`0.114.0`、AutoAnthony `0.3.174`、CombatSolver `1.0.6` 和 RitsuLib `0.6.16`。
 
 1. 订阅 [AACSBridge](https://steamcommunity.com/sharedfiles/filedetails/?id=3815127733)、[AutoAnthony](https://steamcommunity.com/sharedfiles/filedetails/?id=3786611028)、[CombatSolver](https://steamcommunity.com/sharedfiles/filedetails/?id=3790899961) 和 [RitsuLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3747602295)。
 2. 在游戏的 Mod 菜单中启用这四项，然后重启游戏。桥会自动接入求解器。
 
 手动安装时，将发布包中的 DLL 和同名 JSON 放入 `<游戏>/mods/AutoAnthonyCombatSolverBridge/`。
+
+## 0.114.526 更新
+
+六个角色和无色牌池共用同一套效果准入逻辑。桥直接在已核验的效果目录中匹配出牌效果。固定数值转成 X 费时，桥核对原效果和转换规则，结算时使用实际支付值。普通、升级和延迟触发的牌都按操作顺序绑定目标、数值和所选的具体卡牌。上游按模板名初始化计数或选择伤害属性时，桥仍会核对这个名字。
+
+弃牌、消耗和回手直接使用效果指定的牌堆与张数，固定数量和 X 费用使用相同的生成数量规则。双倍能量、充能和激发也复用了已有指令。
+
+离线回归累计覆盖 742 个种子、363,580 张生成牌。普通和升级形态合计 727,160 个，全部可进入求解。本轮新增 513 个种子，与 `0.114.525` 逐牌核对了 251,370 张牌的效果顺序、准入和执行方式，结果全部一致。两个整数边界种子生成了完全相同的牌池，按生成结果去重后，本轮覆盖 512 套新牌池。随机抽到了目录中 430 种效果变体里的 426 种，其余 4 种通过定向结算检查。
+
+46 场静音实战全部通过，非预期重算为零。每场的出牌顺序、结束回合和剩余生命都与对应基线一致。七个牌池的 1,960 个固定牌形在游戏中完成了 344 次选牌；另有定向对照覆盖跨回合复制、条件触发、无色致死被动与负基础伤害。旧测试工具曾把 768 条升级牌面记录为普通版文本，这些文本不计入行为对照。
+
+追加了 26 组同种子静音对照，`0.114.525` 和 `0.114.526` 各跑 26 场。52 场均无非预期重算，每组的求解预测、实际出牌顺序、结束回合和剩余生命均一致。12 组常规战斗覆盖六个角色，每组都实际打出了生成牌。另 14 组从游戏战斗状态出发，在求解器中复测了 490 个种子的 980 个牌形，完成 200 次选牌和 7,709 次后续出牌。
+
+精简效果目录后重跑了全部 742 个种子，逐牌记录与精简前一致。另按相同输入重放 23 场静音战斗，出牌顺序、结束回合和剩余生命全部一致，非预期重算为零。
 
 ## 0.114.525 更新
 
@@ -166,6 +180,8 @@ dotnet run --project tests/HotBridgeChecks -c Release -- `
 批量模式在输出目录内为每个种子保存一份明细。`summary.json` 汇总未通过的操作组合，并列出本次抽样尚未遇到的内置效果变体。
 
 维护效果适配时，可在离线检查命令末尾加 `--write-effect-contract <临时目录>`，将新依赖的执行路径、操作参数及回调指纹与 `HotKernel/EffectPrograms.tsv`、`HotKernel/EffectMethods.tsv` 和 `HotKernel/EffectCallbacks.tsv` 对照。发布包始终内嵌仓库里的基线。检查上游更新时，先复核发生变化的结算规则，再更新相应记录。
+
+用 `--all-effects-test shared` 可复验同效果换名的情况。测试会给已安装的条件、回合开始事件和随机无色牌生成添加别名，对照普通和升级形态的编译结果，同时检查按原模板名初始化的延迟计数仍会拒绝不匹配的别名。
 
 用 `--make-aa-update-fixtures <空目录>` 创建隔离的 AutoAnthony DLL。将依赖目录换成 `rebuilt`，运行 `--test-aa-update <场景>`，可选场景包括 `rebuilt`、`catalog`、`immediate`、`energy-state`、`draw-selector` 和 `block-modifier`。其他场景使用与名称相同的 DLL 目录。用 `draw-command`、`block-props`、`energy-literal` 验证指令按上游的新参数执行，用 `draw-callback` 和 `draw-hook` 验证未知回调的排除范围。
 

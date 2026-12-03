@@ -80,6 +80,18 @@ internal static class ChoiceChecks
     {
         check(ChaosHotCompiler.TryCompile(Card(Atom("N:Discard")), false, out _, out _),
             "AA hand discard is an executable selection");
+        var exhaustDraw = Atom("NCR:ExhaustSelectedDrawCard");
+        var fromDiscard = exhaustDraw with { Template = "N:NewExhaustFromDiscard",
+            RuntimeSpec = exhaustDraw.RuntimeSpec! with { SourceZone = "discard" } };
+        var scaled = Step(fromDiscard) with { DynamicCount = new(0, EnergyX: true) };
+        check(ChaosChoices.ResolveAmount(scaled, 3, 0, 2) is { Count: 3, Source: HotPileKind.Discard } &&
+            ChaosChoices.ResolveAmount(scaled, 0, 0, 2).Count == 1,
+            "a renamed pile action rereads its selected count at payment, including the one-card minimum");
+        var offer = Step(Atom("CL:ProxyAtomic_Discovery")) with { DynamicCount = new(0, EnergyX: true) };
+        var freePower = Step(Atom("I:ProxyAtomic_WhiteNoise"));
+        check(ChaosChoices.ResolveAmount(offer, 7, 0, 1).Count == 4 && ChaosChoices.ResolveAmount(offer, 0, 0, 1).Count == 0 &&
+            ChaosChoices.ResolveAmount(freePower, 0, 0, 3).Count == 1,
+            "scaled generation preserves the offer cap, zero payment and the single free Power");
         check(ChaosHotCompiler.TryCompile(Card(Atom("D:ChannelFrost") with { OrbOutputId = "plasma" }), false, out _, out _),
             "AA orb slot substitutions enter the executable program");
         var top = Atom("R:PutSelectedHandCardOnDraw") with { CardTargetSlot = "card1" };

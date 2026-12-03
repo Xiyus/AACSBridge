@@ -22,23 +22,26 @@ internal static class ChaosCombatRules
     internal static bool TryCompile(GeneratorOperation op, out ChaosCombatRule rule)
     {
         rule = default;
-        if (op.Parameters.Keys.Any(k => k != "triggerIndex") || !ChaosPassiveCatalog.IsKnown(op) || !ChaosOperationExecutor.RequiresCompositePower(op))
+        if (op.Parameters.Keys.Any(k => k != "triggerIndex") || !ChaosOperationCatalog.IsKnown(op) || !ChaosOperationExecutor.RequiresCompositePower(op))
             return false;
-        CombatRuleKind? kind = (op.Template, op.RuntimeSpec!.Variant) switch
-        {
-            ("A:rule", "vulnerable_enemy_damage_bonus") => CombatRuleKind.VulnerableBonus,
-            ("A:rule", "retain_block_between_turns") => CombatRuleKind.RetainBlock,
-            ("A:rule", "first_card_block_doubled_each_turn") => CombatRuleKind.FirstBlock,
-            ("A:rule", "skills_cost_zero") => CombatRuleKind.FreeSkills,
-            ("A:ruleWeakEnemiesTakeMoreAttackDamage", "weak_enemy_attack_damage_bonus") => CombatRuleKind.WeakBonus,
-            ("A:ruleFirstShivBonusDamage", "first_derivative_bonus_damage") => CombatRuleKind.FirstShiv,
-            ("A:ruleShivsRetain", "derivative_retain") => CombatRuleKind.RetainShivs,
-            ("A:ruleRetainHand", "retain_hand_at_turn_end") => CombatRuleKind.RetainHand,
-            ("CL:DieOnUnblockedAttack", "die_on_unblocked_attack") => CombatRuleKind.FatalHit,
-            ("C:VulnerableEnemyDamageReductionThisTurn", _) when op.RuntimeSpec.Trigger?.Kind == "vulnerable_enemy_damage_reduction" => CombatRuleKind.VulnerableDefense,
-            _ => null
-        };
-        if (!kind.HasValue || op.RuntimeSpec.Values.Any(v => v.Source != "fixed")) return false;
+        // AA indexes ability rules by their runtime variant. RequiresCompositePower above
+        // distinguishes genuine composite rules from other effects with similar operands.
+        var spec = op.RuntimeSpec!;
+        CombatRuleKind? kind = spec.Trigger?.Kind == "vulnerable_enemy_damage_reduction"
+            ? CombatRuleKind.VulnerableDefense : spec.Opcode == "combat_rule" ? spec.Variant switch
+            {
+                "vulnerable_enemy_damage_bonus" => CombatRuleKind.VulnerableBonus,
+                "retain_block_between_turns" => CombatRuleKind.RetainBlock,
+                "first_card_block_doubled_each_turn" => CombatRuleKind.FirstBlock,
+                "skills_cost_zero" => CombatRuleKind.FreeSkills,
+                "weak_enemy_attack_damage_bonus" => CombatRuleKind.WeakBonus,
+                "first_derivative_bonus_damage" => CombatRuleKind.FirstShiv,
+                "derivative_retain" => CombatRuleKind.RetainShivs,
+                "retain_hand_at_turn_end" => CombatRuleKind.RetainHand,
+                "die_on_unblocked_attack" when op.Template == "CL:DieOnUnblockedAttack" => CombatRuleKind.FatalHit,
+                _ => (CombatRuleKind?)null
+            } : null;
+        if (!kind.HasValue || spec.Values.Any(v => v.Source != "fixed")) return false;
         rule = new(kind.Value, FixedAmount(op, 0));
         return true;
     }
@@ -68,7 +71,7 @@ internal static class ChaosCombatRules
             child = original;
             replayOffset = value.Value;
         }
-        if (child.Parameters.GetValueOrDefault("triggerIndex", -1) != root || child.Parameters.Count != 1 || !ChaosPassiveCatalog.IsKnown(child)
+        if (child.Parameters.GetValueOrDefault("triggerIndex", -1) != root || child.Parameters.Count != 1 || !ChaosOperationCatalog.IsKnown(child)
             || child.RuntimeSpec!.Values.Any(v => v.Source != "fixed") || op.RuntimeSpec!.Values.Any(v => v.Source != "fixed")) return false;
         if (child.Template == "N:Exhaust" && child.RuntimeSpec.Variant == "referenced")
             rule = new(CombatRuleKind.ExhaustSkills,0,root);

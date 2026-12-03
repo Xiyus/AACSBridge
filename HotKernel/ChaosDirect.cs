@@ -55,7 +55,7 @@ internal static partial class ChaosDirect
             reason = $"AA operation {i} ({op.Template}) has no complete HotKernel execution";
             if (spec is not { SchemaVersion: 1 }) return false;
             int parent = op.Parameters.GetValueOrDefault("triggerIndex", -1);
-            if (ChaosPassiveCatalog.IsRuntimeMarker(operations, i))
+            if (ChaosOperationCatalog.IsRuntimeMarker(operations, i))
             {
                 steps[i] = new(DirectKind.Skip, Parent: parent);
                 continue;
@@ -64,21 +64,21 @@ internal static partial class ChaosDirect
                 (parent < 0 || parent >= i || steps[parent].Kind is not (DirectKind.Condition or DirectKind.Repeat))) return false;
             if (nestedRoots != null && nestedRoots.TryGetValue(i, out int nested))
             {
-                if (!ChaosOperationExecutor.RequiresCompositePower(op) || !ChaosPassiveCatalog.IsKnown(op) && !ChaosHotCompiler.IsCatalogShape(op)) return false;
+                if (!ChaosOperationExecutor.RequiresCompositePower(op) || !ChaosOperationCatalog.IsKnown(op)) return false;
                 steps[i] = new(DirectKind.ArmTrigger, Parent: parent, Anchor: nested);
                 continue;
             }
+            bool rollTarget = CardEffectRules.UsesExplicitRandomEnemyTarget(op);
+            if (op.Scope is not (OperationScope.Modifier or OperationScope.ConditionalTrigger) &&
+                (spec.Target == "selected_enemy" || CardEffectRules.RequiresSingleEnemyTarget(op)) &&
+                !triggered && !rollTarget && card.Target != TargetMode.SingleEnemy) return false;
             if (TrySpecialX(card, op, upgraded, out var fixedOp, out var special,captured))
             {
                 usesEnergyX |= special.EnergyX;
                 usesStarX |= special.StarX;
-                bool roll = CardEffectRules.UsesExplicitRandomEnemyTarget(op);
-                if (op.Scope is not (OperationScope.Modifier or OperationScope.ConditionalTrigger) &&
-                    (spec.Target == "selected_enemy" || CardEffectRules.RequiresSingleEnemyTarget(op))
-                    && !triggered && !roll && card.Target != TargetMode.SingleEnemy) return false;
                 var stepX = CompileSpecialX(card, upgraded, i, operations, fixedOp, special, ensurePower, triggered);
                 if (stepX == null) return false;
-                steps[i] = stepX with { Parent = parent, RollTarget = roll };
+                steps[i] = stepX with { Parent = parent, RollTarget = rollTarget };
                 continue;
             }
             if (ChaosImmediateEffects.Handles(spec))
@@ -88,17 +88,13 @@ internal static partial class ChaosDirect
                     reason += ": " + ChaosEffectContract.Rejection(op);
                     return false;
                 }
-                if ((spec.Target == "selected_enemy" || CardEffectRules.RequiresSingleEnemyTarget(op)) &&
-                    !triggered && !CardEffectRules.UsesExplicitRandomEnemyTarget(op) && card.Target != TargetMode.SingleEnemy) return false;
                 var supplied = spec.Values.Count == 0 ? default : Value(spec, spec.Values[0].Id);
                 var immediate = ChaosImmediateEffects.Compile(card.Type, op, supplied, triggered, ensurePower);
                 if (immediate == null) return false;
                 steps[i] = immediate with { Parent = parent };
                 continue;
             }
-            bool catalog = ChaosHotCompiler.IsCatalogShape(op) || ChaosPassiveCatalog.IsKnown(op) ||
-                upgraded && ChaosChoices.IsGeneratedUpgradeShape(card, i, op);
-            if (!catalog && !ChaosChoices.IsSelectorMarker(op)) return false;
+            if (!ChaosOperationCatalog.IsKnownFormOperation(card, upgraded, i, op)) return false;
             if (spec.Values.Any(v => v.Source switch
                 {
                     "fixed" => !ValidFixedValue(op,v,captured),
@@ -108,23 +104,23 @@ internal static partial class ChaosDirect
                 })) return false;
             usesEnergyX |= spec.Values.Any(v => v.Source == "energy_x");
             usesStarX |= spec.Values.Any(v => v.Source == "star_x");
-            if (catalog && ChaosAuxPowers.TryCompile(op, ensurePower, out var aux))
+            if (ChaosAuxPowers.TryCompile(op, ensurePower, out var aux))
             {
-                steps[i] = aux with { Parent = parent };
+                steps[i] = aux with { Parent = parent, RollTarget = rollTarget };
                 continue;
             }
-            if (catalog && ChaosProxyEffects.TryCompile(card, upgraded, i, operations, out var proxy))
+            if (ChaosProxyEffects.TryCompile(card, op, out var proxy))
             {
                 steps[i] = proxy with { Parent = parent };
                 continue;
             }
-            if ((catalog || ChaosChoices.IsSelectorMarker(op)) && (triggered
+            if (triggered
                 ? ChaosChoices.TryCompileTriggered(card, upgraded, i, operations, out var choice)
-                : ChaosChoices.TryCompile(card, upgraded, i, operations, out choice)))
+                : ChaosChoices.TryCompile(card, upgraded, i, operations, out choice))
             {
                 if (choice.Effect == ChaosChoiceEffect.Nightmare && ensurePower?.Invoke(HotPowerId.NightmarePower) == 0) return false;
                 steps[i] = new(DirectKind.Choice, Parent: parent, Choice: choice,
-                    RollTarget: CardEffectRules.UsesExplicitRandomEnemyTarget(op));
+                    RollTarget: rollTarget);
                 continue;
             }
             bool frost = op.Template == "D:IfHasFrost" && (op.OrbSourceId == null || OrbSlotCatalog.IsKnownId(op.OrbSourceId));
@@ -132,16 +128,8 @@ internal static partial class ChaosDirect
             if (op.Parameters.Keys.Any(k => k != "triggerIndex") || op.CardTargetSlot != null ||
                 op.OrbSourceId != null && !frost || op.OrbOutputId != null || op.DerivativeId != null && !souls ||
                 op.DerivativeEnchantmentId != null || op.DerivativeEnchantmentAmount.HasValue) return false;
-            bool rollTarget = CardEffectRules.UsesExplicitRandomEnemyTarget(op);
-            if (op.Scope is not (OperationScope.Modifier or OperationScope.ConditionalTrigger) &&
-                (spec.Target == "selected_enemy" || CardEffectRules.RequiresSingleEnemyTarget(op)) &&
-                !triggered && !rollTarget && card.Target != TargetMode.SingleEnemy) return false;
-            ChaosDirectStep? step = null;
-            if (ChaosNativePowers.TryCompile(op, ensurePower, out var powerOp, out short powerAmount))
-                step = new(DirectKind.Power, new(powerAmount), Target: PowerTarget(powerOp.Op), Native: powerOp,
-                    Variant: op.Template == "F:Aim" ? "aim" : "", NativeScalar: ChaosHotCompiler.NativeEffect(spec).Kind == powerOp.Op);
-            else if (catalog && (spec.Trigger == null || CardEffectRules.IsDependencyPrefix(op) || IsImmediateRepeat(op)))
-                step = CompileStep(card, operations, i, ensurePower);
+            if (spec.Trigger != null && !CardEffectRules.IsDependencyPrefix(op) && !IsImmediateRepeat(op)) return false;
+            var step = CompileStep(card, operations, i, ensurePower);
             if (step == null) return false;
             steps[i] = step with { Parent = parent, RollTarget = rollTarget };
         }
@@ -155,12 +143,8 @@ internal static partial class ChaosDirect
             // These source handlers resolve a separate fixed or X amount after testing the prefix.
             if (consumer.Kind != DirectKind.Modifier || CardEffectRules.IsMultiplicativeDependencyPrefix(operations[i - 1]) &&
                 (CardEffectRules.IsRepeatableDependencyModifier(operations[i]) || CardEffectRules.IsDependencyCountRepeatModifier(operations[i])))
-                steps[i] = consumer with { Dependency = i - 1, GateOnly = consumer.GateOnly || consumer.Kind == DirectKind.Proxy ||
-                    consumer.Kind != DirectKind.Choice && (ChaosOperationExecutor.RequiresOriginalOperationRoute(operations[i].Template) ||
-                    operations[i].Template is "N:KeepBlockNextTurn" or "N:RetainHandThisTurn" or "I:DoubleAttackDamageNextTurn" or
-                    "I:DoubleBlockThisTurn" or "I:PreventDrawThisTurn" or "R:ReflectBlockedDamageThisTurn" or
-                    "R:KingsSwordDoubleDamageThisTurn" or "R:KingsSwordHitsAllEnemies" or "T:XWeak" or "T:XStrengthLoss" ||
-                    consumer.Variant == "vulnerable_double") };
+                steps[i] = consumer with { Dependency = i - 1, GateOnly = consumer.GateOnly ||
+                    consumer.Kind != DirectKind.Choice && ChaosOperationExecutor.RequiresOriginalOperationRoute(operations[i].Template) };
         }
         // AA keeps a loose Osty tag on generated definitions. Attack commands follow the actual
         // operations, while play-history queries independently use the card's imported game tag.
@@ -234,15 +218,6 @@ internal static partial class ChaosDirect
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
 
-    private static ChaosDirectStep NativeScalar(GeneratedCard card, HotCardOpKind kind, DirectValue value)
-    {
-        if (kind != HotCardOpKind.GainBlock)
-            return new(DirectKind.Native, value, Native: new(kind), NativeScalar: true);
-        var flags = HotCardOpFlags.UseCardBlock;
-        if (card.Type == GeneratedCardType.Power) flags |= HotCardOpFlags.Unpowered;
-        return new(DirectKind.Block, value, Native: new(kind, flags), NativeScalar: true);
-    }
-
     private static bool ValidFixedValue(GeneratorOperation op, RuntimeValueSlot v, bool captured) =>
         v.BaseValue >= 0 && (long)v.BaseValue + v.Offset is >= 0 and <= int.MaxValue ||
         captured && v.BaseValue < 0 && v.Offset == 0 && ChaosTurnRules.IsCapturedBaseDamage(op,v.Id);
@@ -313,7 +288,7 @@ internal static partial class ChaosDirect
             }
             if (CardEffectRules.IsDependencyPrefix(op))
                 return op.Template is ("CL:ForEachGoldThreshold" or "D:ForEachOrb" or "D:ForEachEnemy" or "D:ForEachUniqueOrb"
-                    or "NCR:ForEachExhaustedSoul" or "NCR:ForEachOstyAttackThisTurn" or "R:IfCardsPlayedAtLeastThisTurn"
+                    or "NCR:ForEachOstyAttackThisTurn" or "R:IfCardsPlayedAtLeastThisTurn"
                     or "NCR:ForEachEtherealPlayedCombat" or "NCR:ForEachCardDrawnThisTurn" or "NCR:ForEachDoomThreshold"
                     or "NCR:ForEachOstyAttackCard" or "R:ForEachPriorAttackHitOnTarget" or "R:ForEachStarCostCard"
                     or "R:ForEachSkillPlayedThisTurn" or "R:ForEachStarGainedThisTurn" or "R:ForEachGeneratedCardCombat"
@@ -350,33 +325,39 @@ internal static partial class ChaosDirect
         var (kind, amountId, power) = ChaosHotCompiler.NativeEffect(spec);
         if (kind != HotCardOpKind.Nop)
         {
-            bool damage = kind is HotCardOpKind.Attack or HotCardOpKind.AttackAll;
-            if (damage && Value(spec, "hits", 1) is { EnergyX: false, StarX: false, Value: <= 0 }) return null;
+            if (kind is HotCardOpKind.Attack or HotCardOpKind.AttackAll)
+            {
+                var attack = Attack(kind == HotCardOpKind.Attack ? DirectTarget.Selected : DirectTarget.All);
+                return attack.Hits is { EnergyX: false, StarX: false, Value: <= 0 } ? null :
+                    attack with { Native = new(kind), NativeScalar = true };
+            }
             if (power != HotPowerId.None)
             {
-                var bound = BoundPower(kind, power, Value(spec, amountId), op.Template == "NCR:ApplyDoom" ? "apply_doom" : "");
+                var bound = BoundPower(kind, power, Value(spec, amountId), spec.Variant == "ncr_applydoom" ? "apply_doom" : "");
                 return bound == null ? null : bound with { NativeScalar = true };
             }
-            if (damage) return new(DirectKind.Damage, Value(spec, amountId), Value(spec, "hits", 1),
-                kind == HotCardOpKind.Attack ? DirectTarget.Selected : DirectTarget.All, Native: new(kind), NativeScalar: true);
-            return NativeScalar(card, kind, Value(spec, amountId));
+            return new(DirectKind.Native, Value(spec, amountId), Native: new(kind), NativeScalar: true);
         }
+        if (spec.Opcode == "deal_damage" && !ChaosOperationExecutor.RequiresOriginalOperationRoute(op.Template))
+            return (spec.Variant, spec.Target) switch
+            {
+                ("selected", "event_enemy") => Attack(DirectTarget.Selected),
+                ("lowest_hp", "lowest_hp_enemy") => Attack(DirectTarget.Lowest),
+                ("random", "random_enemy") => Attack(DirectTarget.Random),
+                ("cards_played_combat", "selected_enemy") => Attack(DirectTarget.Selected, spec.Variant),
+                ("selected_energy_x_threshold", "selected_enemy") => Attack(DirectTarget.Selected) with { Anchor = DoubleHitsThreshold(operations, spec) },
+                _ => null
+            };
         var amount = Value(spec, "amount");
         return op.Template switch
         {
-            "T:D" when spec.Opcode == "deal_damage" && spec.Target == "event_enemy" =>
-                new(DirectKind.Damage, Value(spec,"damage"), Value(spec,"hits",1), DirectTarget.Selected),
-            "N:LowestHpD" or "N:RandomD" or "T:DX" or "T:D_EnergyX" or "CL:DamageEqualCardsPlayedCombat" or "NCR:DoomScaledDamage"
-                or "T:ProxyDamage_Atomic_EnergyX_Eradicate" or "N:ProxyDamage_Atomic_StarX_Stardust" or "CL:RollingAllDamage"
-                or "NCR:OstyDamage" or "NCR:OstyAllDamage" or "T:ProxyDamage_Atomic_Poke" => new(DirectKind.Damage, Value(spec, "damage"), Value(spec, "hits", 1),
-                op.Template switch
-                {
-                    "N:LowestHpD" => DirectTarget.Lowest, "N:RandomD" or "N:ProxyDamage_Atomic_StarX_Stardust" => DirectTarget.Random,
-                    "CL:RollingAllDamage" => DirectTarget.All,
-                    "NCR:OstyDamage" or "T:ProxyDamage_Atomic_Poke" => DirectTarget.OstySingle, "NCR:OstyAllDamage" => DirectTarget.OstyAll,
-                    _ => DirectTarget.Selected
-                }, op.Template, Anchor: op.Template == "T:D_EnergyX" ? DoubleHitsThreshold(operations, spec) : -1),
-            "T:LoseHp" or "NCR:TargetHpLoss" => new(DirectKind.LoseTargetHp, amount),
+            "NCR:DoomScaledDamage" => Attack(DirectTarget.Selected, "target_doom"),
+            "NCR:OstyDamage" => Attack(DirectTarget.OstySingle),
+            "NCR:OstyAllDamage" => Attack(DirectTarget.OstyAll),
+            "CL:RollingAllDamage" => Attack(DirectTarget.All, "rolling_damage"),
+            "T:ProxyDamage_Atomic_EnergyX_Eradicate" => Attack(DirectTarget.Selected, "proxy_damage"),
+            "N:ProxyDamage_Atomic_StarX_Stardust" => Attack(DirectTarget.Random, "proxy_damage"),
+            "T:ProxyDamage_Atomic_Poke" => Attack(DirectTarget.OstySingle, "proxy_damage"),
             "I:ApplyToAllEnemies" => BoundPower(HotCardOpKind.ApplyPowerAllEnemies, HotPowerId.VulnerablePower, amount),
             "I:AddExhaustedAttackDamage" => new(DirectKind.GrowDamage, Variant: "exhausted_attack_damage"),
             "D:IncreaseAllClaws" => new(DirectKind.GrowClaws, amount),
@@ -397,9 +378,6 @@ internal static partial class ChaosDirect
             "NCR:UnpoweredDamage" => new(DirectKind.Damage, amount, new(1), DirectTarget.Unpowered),
             "NCR:SummonX" when Value(spec, "hits").EnergyX => new(DirectKind.SummonX, amount, Value(spec, "hits"),
                 Native: new(HotCardOpKind.SummonOsty)),
-            "T:XWeak" or "T:XStrengthLoss" when amount.EnergyX => BoundPower(HotCardOpKind.ApplyPowerTarget,
-                op.Template == "T:XWeak" ? HotPowerId.WeakPower : HotPowerId.StrengthPower, amount,
-                op.Template == "T:XStrengthLoss" ? "negative_x" : ""),
             "CL:GainBlockEqualDamage" => new(DirectKind.Block, Variant: "last_damage", Native: new(HotCardOpKind.GainBlock)),
             "NCR:ApplyDoomEqualDamage" => BoundPower(HotCardOpKind.ApplyPowerTarget, HotPowerId.DoomPower, default, "last_damage"),
             "CL:DamageOtherEnemiesEqual" => new(DirectKind.DamageOtherEnemies),
@@ -407,8 +385,6 @@ internal static partial class ChaosDirect
             "D:IncreaseThisCardBlockRun" => new(DirectKind.GrowBlock, amount),
             "I:ReduceThisCardCostCombat" or "D:IncreaseThisCardCost" or "D:SetThisCardCostZero" when card.Cost >= 0 =>
                 new(DirectKind.ChangeOwnCost, amount, Variant: op.Template),
-            "T:Apply" when spec.Variant == "vulnerable_double" => BoundPower(HotCardOpKind.ApplyPowerTarget,
-                HotPowerId.VulnerablePower, new(1), "vulnerable_double"),
             "N:StrengthPerTargetVulnerable" => BoundPower(HotCardOpKind.ApplyPowerSelf, HotPowerId.StrengthPower,
                 amount, "target_vulnerable"),
             "N:RandomPoison" => BoundPower(HotCardOpKind.ApplyPowerTarget, HotPowerId.PoisonPower, amount,
@@ -417,20 +393,15 @@ internal static partial class ChaosDirect
             "NCR:HealOsty" => new(DirectKind.HealOsty, amount),
             "R:ForgePerPriorHit" => new(DirectKind.Native, amount, Variant: op.Template, Native: new(HotCardOpKind.Forge)),
             "I:GainMaxHp" => new(DirectKind.GainMaxHp, amount, Native: new(HotCardOpKind.Heal)),
-            "CL:GainNextTurnBlockEqualCurrent" => BoundPower(HotCardOpKind.ApplyPowerSelf, HotPowerId.BlockNextTurnPower,
-                default, "current_block"),
             "R:EndTurn" => new(DirectKind.EndTurn),
             "F:ArrowSlots" => new(DirectKind.ArrowSlots, amount),
-            _ => null
+            _ => CompileNativePower(op, ensurePower)
         };
 
-        ChaosDirectStep? BoundPower(HotCardOpKind instruction, HotPowerId id, DirectValue value, string variant = "")
-        {
-            ushort def = ensurePower?.Invoke(id) ?? 0;
-            if (ensurePower != null && (def == 0 || def > short.MaxValue)) return null;
-            return new(DirectKind.Power, value, Target: PowerTarget(instruction), Variant: variant,
-                Native: new(instruction, HotCardOpFlags.None, (short)def));
-        }
+        ChaosDirectStep Attack(DirectTarget target, string variant = "") =>
+            new(DirectKind.Damage, Value(spec, "damage"), Value(spec, "hits", 1), target, variant);
+        ChaosDirectStep? BoundPower(HotCardOpKind instruction, HotPowerId id, DirectValue value, string variant = "") =>
+            BindPower(instruction, id, value, ensurePower, variant);
     }
 
     private static int DoubleHitsThreshold(IReadOnlyList<GeneratorOperation> operations, OperationRuntimeSpec damage)

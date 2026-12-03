@@ -105,9 +105,9 @@ internal static class ChoiceExtendedChecks
             check(s.HandCount == 1 && s.Cards[0].CardDefId == 5 && s.Cards[0].CardUid == 100, "Regent creates one bound token only when none exist");
             var source = new HotCard { CardUid = 999, CardDefId = 1, UpgradeLevel = 1 };
             s = State((11, 2, HotPileKind.Hand), (31, 2, HotPileKind.Discard), (32, 3, HotPileKind.Discard));
-            ChaosChoices.ExecuteTriggered(new(ChaosChoiceEffect.EventToDraw), ref s, ref cold, rules, scratch, in source, -1, 32);
-            ChaosChoices.ExecuteTriggered(new(ChaosChoiceEffect.EventUpgrade), ref s, ref cold, rules, scratch, in source, -1, 31);
-            ChaosChoices.ExecuteTriggered(new(ChaosChoiceEffect.EventClone, 1, HotPileKind.Hand), ref s, ref cold, rules, scratch, in source, -1, 31);
+            ChaosChoices.ExecuteTriggered(Step(Atom("CL:PutEventCardOnDrawTop")), ref s, ref cold, rules, scratch, in source, -1, 32);
+            ChaosChoices.ExecuteTriggered(Step(Atom("I:UpgradeThatCard")), ref s, ref cold, rules, scratch, in source, -1, 31);
+            ChaosChoices.ExecuteTriggered(Step(Atom("N:Create", "referenced_card")), ref s, ref cold, rules, scratch, in source, -1, 31);
             check(s.DrawCount == 1 && s.Cards[s.DrawStart].CardUid == 32 && s.Cards[s.DiscardStart].UpgradeLevel == 1 &&
                 s.Cards[1].CardUid == 100 && s.Cards[1].CardDefId == 2 && s.Cards[1].UpgradeLevel == 1,
                 "triggered moves, upgrades and copies follow the supplied event UID after the source has gone");

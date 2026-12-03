@@ -48,9 +48,12 @@ internal static class ChaosRandomGeneration
             Restrictions.Add(def, Restricted);
     }
 
-    private static ChaosRandomPool Source(GeneratorOperation op) => op.Template switch
+    internal static bool IsStructured(GeneratorOperation op) => op.RuntimeSpec is
+        { Opcode: "create_card", Variant: "random_colorless", Target: "generated_card", SourceZone: "colorless_pool", DestinationZone: "hand" } &&
+        ChaosPileEffects.UsesStructuredEntry(op);
+
+    private static ChaosRandomPool Source(GeneratorOperation op) => IsStructured(op) ? ChaosRandomPool.Colorless : op.Template switch
     {
-        "N:AddRandomColorlessToHand" when op.RuntimeSpec?.Variant == "random_colorless" => ChaosRandomPool.Colorless,
         "N:CreateCurrentCharacterCardInHand" or "N:Create" when op.RuntimeSpec?.Variant == "current_character_random" => ChaosRandomPool.Character,
         "CL:AddRandomAttackToHand" => ChaosRandomPool.Attack,
         "I:Create" when op.RuntimeSpec?.Variant == "random_attack_zero_cost_this_turn" => ChaosRandomPool.FreeAttack,
@@ -70,6 +73,14 @@ internal static class ChaosRandomGeneration
     private static bool IsOffer(ChaosRandomPool pool) => pool is ChaosRandomPool.ChooseCharacter or
         ChaosRandomPool.ChooseColorless or ChaosRandomPool.ChooseOtherAttack;
 
+    internal static int Count(GeneratorOperation op, ChaosRandomPool pool, int amount) => pool switch
+    {
+        ChaosRandomPool.FreePower => 1,
+        ChaosRandomPool.ShootFree or ChaosRandomPool.Tarot => amount,
+        _ when IsOffer(pool) => ChaosOperationExecutor.GeneratedCardChoiceCandidateCount(amount),
+        _ => ChaosOperationExecutor.ExecutableOperationCount(op, amount)
+    };
+
     internal static bool TryCompile(GeneratedCard card, bool upgraded, int index, GeneratorOperation op, int amount,
         out ChaosChoiceStep step)
     {
@@ -81,11 +92,9 @@ internal static class ChaosRandomGeneration
             op.CardTargetSlot != null || op.OrbSourceId != null || op.OrbOutputId != null || op.DerivativeId != null ||
             op.DerivativeEnchantmentId != null || op.DerivativeEnchantmentAmount.HasValue ||
             op.RuntimeSpec!.Values.Any(v => v.Id == "cost_marker" && v.BaseValue != 0 || v.Id == "picks" && v.BaseValue != 1)) return false;
-        int count = IsOffer(pool) ? ChaosOperationExecutor.GeneratedCardChoiceCandidateCount(amount)
-            : pool == ChaosRandomPool.FreePower ? 1 : pool is ChaosRandomPool.ShootFree or ChaosRandomPool.Tarot ? amount : ChaosOperationExecutor.ExecutableOperationCount(op, amount);
         bool upgrade = upgraded && card.Upgrade?.Effects.Any(e =>
             e.Kind == CardUpgradeKind.UpgradeGeneratedCards && e.OperationIndex == index) == true;
-        step = new(ChaosChoiceEffect.Generate, count, Random: new(pool, upgrade));
+        step = new(ChaosChoiceEffect.Generate, Count(op, pool, amount), Random: new(pool, upgrade));
         return true;
     }
 

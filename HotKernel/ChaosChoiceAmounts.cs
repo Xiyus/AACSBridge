@@ -1,5 +1,6 @@
 using AutoAnthony;
 using ChaosCardGenerator;
+using CombatSolver.HotKernel;
 
 namespace AutoAnthonyCombatSolverBridge.HotKernel;
 
@@ -41,26 +42,19 @@ internal static partial class ChaosChoices
             ChaosChoiceEffect.PlaySelected => step with { Copies = Executable(), Count = step.SlotCount >= 0 || Executable() > 0 ? 1 : 0 },
             ChaosChoiceEffect.CloneSelected when op.Template == "N:Create" => step with { Copies = Executable() },
             ChaosChoiceEffect.CloneSelf when op.Template == "N:Create" => step with { Count = Executable() },
-            ChaosChoiceEffect.Generate when step.Token.FillHand || step.Random.Pool == ChaosRandomPool.FreePower => step,
-            ChaosChoiceEffect.Generate when step.Random.Pool is ChaosRandomPool.ChooseCharacter or ChaosRandomPool.ChooseColorless or ChaosRandomPool.ChooseOtherAttack =>
-                step with { Count = ChaosOperationExecutor.GeneratedCardChoiceCandidateCount(amount) },
-            ChaosChoiceEffect.Generate when op.Template is "D:CreateDazedInDiscard" or "D:CreateVoidInDiscard" or
-                "D:CreateTwoWoundsInDiscard" or "D:CreateSlimeInDiscard" or "D:CreateBurnInDiscard" =>
-                step with { Count = ChaosOperationExecutor.ExecutableDerivativeDiscardCount(op, amount) },
-            ChaosChoiceEffect.Generate when step.Random.Pool is not (ChaosRandomPool.None or ChaosRandomPool.ShootFree or ChaosRandomPool.Tarot) ||
-                op.Template is "N:CreateShiv" or "N:CreateInkShiv" or "NCR:CreateSoulInHand" or "NCR:AddSweepingGazeToHand" or "R:AddDebrisToHand" =>
-                step with { Count = Executable() },
+            ChaosChoiceEffect.Generate when step.Token.FillHand => step,
+            ChaosChoiceEffect.Generate => step with { Count = step.Random.Pool == ChaosRandomPool.None
+                ? FixedCount(op, amount, step.Token.Destination) : ChaosRandomGeneration.Count(op, step.Random.Pool, amount) },
             ChaosChoiceEffect.Exhaust when op.Template == "N:Exhaust" && op.RuntimeSpec!.Variant == "selected" =>
                 step with { Copies = atLeastOne, Count = step.SlotCount >= 0 ? step.SlotCount : atLeastOne },
-            ChaosChoiceEffect.Exhaust when op.Template == "NCR:ExhaustSelectedDrawCard" || op.Template == "N:Exhaust" && op.RuntimeSpec!.Variant == "random" =>
+            ChaosChoiceEffect.Exhaust when step.Source is HotPileKind.Draw or HotPileKind.Discard || op.Template == "N:Exhaust" && op.RuntimeSpec!.Variant == "random" =>
                 step with { Count = atLeastOne },
-            ChaosChoiceEffect.Exhaust when op.Template == "CL:ExhaustUpToHandCards" => step with { Count = amount },
+            ChaosChoiceEffect.Exhaust when step.Pick == ChaosPick.Optional => step with { Count = amount },
             ChaosChoiceEffect.ExhaustReferenced => step with { Copies = atLeastOne },
-            ChaosChoiceEffect.Transform when op.Template is "I:ProxyAtomic_Charge" or "I:ProxyAtomic_Seance" or "I:ProxyAtomic_Begone" =>
-                step with { Count = atLeastOne },
-            ChaosChoiceEffect.Transform when op.Template is "F:TransformHandToTheShot" or "F:TransformSadnessToJoy" => step with { Count = amount },
+            ChaosChoiceEffect.Transform when step.Pick == ChaosPick.Random || op.Template == "F:TransformHandToTheShot" => step with { Count = amount },
+            ChaosChoiceEffect.Transform when step.Pick == ChaosPick.Exact => step with { Count = atLeastOne },
             ChaosChoiceEffect.TransformRandom => step with { Count = step.SlotCount >= 0 ? step.SlotCount : amount },
-            ChaosChoiceEffect.ToHandIfSpace when op.Template is "I:ProxyAtomic_Dredge" or "N:MoveDiscardCardToHand" ||
+            ChaosChoiceEffect.ToHandIfSpace when op.Template == "I:ProxyAtomic_Dredge" ||
                 op.RuntimeSpec is { Opcode: "move_card", SourceZone:"discard", DestinationZone:"hand", Variant:"selected" } =>
                 step with { Count = atLeastOne },
             ChaosChoiceEffect.ToDrawTop when op.Template is "R:PutSelectedHandCardsOnDraw" or "R:PutSelectedHandCardOnDraw" =>
@@ -73,7 +67,7 @@ internal static partial class ChaosChoices
             ChaosChoiceEffect.EvokeFirst or ChaosChoiceEffect.EvokeLast => step with { Count = ChaosOperationExecutor.OrbEvokeRepeatCount(op, amount) },
             ChaosChoiceEffect.Upgrade when step.Pick == ChaosPick.Shuffled => step with { Count = amount },
             ChaosChoiceEffect.Discard when step.Pick != ChaosPick.All => step with { Count = amount },
-            ChaosChoiceEffect.Generate or ChaosChoiceEffect.PlayTopSequential or ChaosChoiceEffect.PlayRandomAttack or ChaosChoiceEffect.PlayCheapest or
+            ChaosChoiceEffect.PlayTopSequential or ChaosChoiceEffect.PlayRandomAttack or ChaosChoiceEffect.PlayCheapest or
                 ChaosChoiceEffect.DrawDiscardNonZero or ChaosChoiceEffect.DrawRetain or ChaosChoiceEffect.ReduceAttackCost or ChaosChoiceEffect.LookChooseDiscard or
                 ChaosChoiceEffect.ToHandTop or ChaosChoiceEffect.TransformToCopy or ChaosChoiceEffect.Channel or ChaosChoiceEffect.EvokeAll or
                 ChaosChoiceEffect.PassiveFirst or ChaosChoiceEffect.AddSlots or ChaosChoiceEffect.RemoveSlots => step with { Count = amount },

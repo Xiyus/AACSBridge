@@ -62,8 +62,10 @@ internal static class ChaosAuxPowers
         int amount = 1, mask = 0;
         HotPowerId power;
         var spec = op.RuntimeSpec;
-        if (spec is not { SchemaVersion: 1, Trigger: null, Condition: null } || spec.Values.Any(v => v.Source != "fixed")
-            || op.Parameters.Keys.Any(k => k != "triggerIndex") || !ChaosPassiveCatalog.IsKnown(op)) return false;
+        if (spec is not { Trigger: null, Condition: null } || spec.Values.Any(v => v.Source != "fixed")
+            || op.Parameters.Keys.Any(k => k != "triggerIndex") || op.CardTargetSlot != null || op.OrbSourceId != null ||
+            op.OrbOutputId != null || op.DerivativeId != null || op.DerivativeEnchantmentId != null ||
+            op.DerivativeEnchantmentAmount.HasValue) return false;
         switch (op.Template)
         {
             case "D:GainTemporaryFocus": custom = Kind.PositiveFocus; power = HotPowerId.FocusPower; break;
@@ -74,15 +76,12 @@ internal static class ChaosAuxPowers
                 custom = Kind.Melody; power = HotPowerId.None; break;
             case "NCR:IncreaseAllCardCostsThisTurn": power = HotPowerId.None; break;
             case "NCR:ApplyPower_SicEmPower": power = HotPowerId.SicEmPower; break;
-            case "CL:NoBlockFromCards": power = HotPowerId.NoBlockPower; break;
-            case "NCR:NextVoidCostsZero": power = HotPowerId.VeilpiercerPower; break;
-            case "CL:GainNextTurnBlockEqualCurrent": power = HotPowerId.BlockNextTurnPower; break;
             case "I:AddCardReward": power = HotPowerId.TheHuntPower; break;
             default: return false;
         }
-        if (op.Template is not ("NCR:NextVoidCostsZero" or "CL:GainNextTurnBlockEqualCurrent" or "I:AddCardReward"))
+        if (op.Template != "I:AddCardReward")
         {
-            var value = spec.Values.FirstOrDefault(v => v.Id == (op.Template == "CL:NoBlockFromCards" ? "duration" : "amount"));
+            var value = spec.Values.FirstOrDefault(v => v.Id == "amount");
             if (value == null || (long)value.BaseValue + value.Offset is < 0 or > short.MaxValue) return false;
             amount = value.BaseValue + value.Offset;
             if (op.Template == "NCR:ApplyPower_SicEmPower") amount = ChaosOperationExecutor.ExecutableOperationCount(op, amount <= 0 ? 3 : amount);
@@ -129,11 +128,11 @@ internal static class ChaosAuxPowers
                 if (HotCombatEngine.IsValidEnemyTarget(in s, target))
                     HotCombatEngine.ApplyPower(ref s, ref cold, rules, scratch, (byte)(3 + target), 0, id, amount, true);
                 return;
-            case "CL:GainNextTurnBlockEqualCurrent": amount = s.Player.Block; break;
             case "I:AddCardReward":
                 s.Growth[1]++;
                 s.LongTermResourceValue += 25;
                 break;
+            default: throw new InvalidOperationException("Unknown AA auxiliary operation");
         }
         HotCombatEngine.ApplyPower(ref s, ref cold, rules, scratch, 0, 0, id, amount, true);
     }

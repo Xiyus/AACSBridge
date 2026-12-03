@@ -58,7 +58,7 @@ internal static class CatalogCompatibilityChecks
                 ChaosHotCompiler.IsManualOnly(Card(alias)), "a newly installed structured template uses the existing energy instruction");
             var exhaust = Operation("C:whenThisCardExhausted") with { CardTargetSlot = "thisCard" };
             var linked = alias with { Parameters = new Dictionary<string, int> { ["triggerIndex"] = 0 } };
-            check(ChaosPassiveCatalog.IsSimpleExhaustPayload([exhaust, linked], 1) &&
+            check(ChaosOperationCatalog.IsSimpleExhaustPayload([exhaust, linked], 1) &&
                 ChaosHotCompiler.TryCompile(Card(exhaust) with { Operations = [exhaust, linked] }, false, out _, out _),
                 "the same energy template remains a supported payload under a reviewed exhaust trigger");
             check(!ChaosHotCompiler.TryCompile(Card(draw), false, out _, out _) && !ChaosHotCompiler.IsManualOnly(Card(draw)),
@@ -112,10 +112,10 @@ internal static class CatalogCompatibilityChecks
         if (scenario == "draw-hook") CallbackRouteChecks.CheckDraw(-1,check);
         bool damageSupported = scenario != "catalog";
         bool passiveSupported = scenario is "rebuilt" or "draw-hook";
-        check(ChaosHotCompiler.IsCatalogShape(damage) == damageSupported &&
+        check(ChaosOperationCatalog.HasExactOnPlayShape(damage) == damageSupported &&
             ChaosHotCompiler.TryCompile(Card(damage), false, out _, out _) == damageSupported &&
             ChaosHotCompiler.IsManualOnly(Card(damage)) == damageSupported, "direct effect follows the reviewed target and flags");
-        check(ChaosPassiveCatalog.IsKnown(passive) == passiveSupported &&
+        check(ChaosOperationCatalog.IsKnown(passive) == passiveSupported &&
             ChaosHotCompiler.TryCompile(Card(passive), false, out _, out _) == passiveSupported &&
             ChaosHotCompiler.IsManualOnly(Card(passive)) == passiveSupported, "draw listener follows its reviewed shape and hook");
     }

@@ -96,14 +96,13 @@ internal static partial class ChaosChoices
                     HotCombatEngine.MoveCardToHandOrDiscard(ref s, HotCombatEngine.FindCardIndexByUid(in s, HotPileKind.Discard, uid));
                 return true;
             case ChaosChoiceEffect.EventPlay:
-            case ChaosChoiceEffect.EventUpgrade:
             case ChaosChoiceEffect.EventToHand:
             case ChaosChoiceEffect.EventToDraw:
-            case ChaosChoiceEffect.EventClone:
+            case ChaosChoiceEffect.ReturnSourceNow:
+                if (step.Effect == ChaosChoiceEffect.ReturnSourceNow) eventUid = source.CardUid;
                 int i = eventUid == 0 ? -1 : HotCombatEngine.FindCardIndexByUidAnyPile(in s, eventUid);
                 if (i < 0) return true;
                 if (step.Effect == ChaosChoiceEffect.EventPlay) HotCombatEngine.AutoPlayCard(ref s, ref cold, rules, scratch, i);
-                else if (step.Effect == ChaosChoiceEffect.EventUpgrade) HotCombatEngine.UpgradeCard(ref s, rules, i, ref cold);
                 else if (step.Effect == ChaosChoiceEffect.EventToDraw)
                 {
                     if (i < s.DrawStart || i >= s.DiscardStart)
@@ -112,8 +111,6 @@ internal static partial class ChaosChoices
                         HotPiles.MoveCard(ref s, i, HotPileKind.Draw, 0);
                     }
                 }
-                else if (step.Effect == ChaosChoiceEffect.EventClone)
-                    AddClones(ref s, ref cold, rules, scratch, in s.Cards[i], step.Count, step.Source, false);
                 else if (i >= s.HandCount && s.HandCount < (s.MaxHandSize > 0 ? s.MaxHandSize : 10))
                 {
                     if (i >= s.PlayStart) MarkMoved(eventUid);
@@ -124,14 +121,6 @@ internal static partial class ChaosChoices
             case ChaosChoiceEffect.DrawSource:
                 MoveSourceAfterPlayOrNow(ref s, ref cold, rules, scratch, in source,
                     step.Effect == ChaosChoiceEffect.DrawSource ? HotPileKind.Draw : HotPileKind.Hand, triggered);
-                return true;
-            case ChaosChoiceEffect.ReturnSourceNow:
-                int live = HotCombatEngine.FindCardIndexByUidAnyPile(in s, source.CardUid);
-                if (live >= s.HandCount && s.HandCount < (s.MaxHandSize > 0 ? s.MaxHandSize : 10))
-                {
-                    if (live >= s.PlayStart) MarkMoved(source.CardUid);
-                    HotPiles.MoveCard(ref s, live, HotPileKind.Hand, s.HandCount);
-                }
                 return true;
             case ChaosChoiceEffect.AfterPlaySadness:
                 if (!triggered) TransformAfterPlay(ref s, rules, in source);

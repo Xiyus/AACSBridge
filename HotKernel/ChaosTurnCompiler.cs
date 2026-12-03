@@ -50,15 +50,13 @@ internal static partial class ChaosTurnRules
         for (int i = 0; i < ops.Count; i++)
         {
             var op = ops[i];
-            bool known = ChaosHotCompiler.IsCatalogShape(op) || ChaosPassiveCatalog.IsKnown(op) ||
-                ChaosChoices.IsSelectorMarker(op) || upgraded && ChaosChoices.IsGeneratedUpgradeShape(card, i, op);
-            if (!known && !(ChaosDirect.TrySpecialX(card, op, upgraded, out var plain, out _,captured) &&
-                (ChaosHotCompiler.IsCatalogShape(plain) || ChaosPassiveCatalog.IsKnown(plain)))) return false;
+            if (!ChaosOperationCatalog.IsKnownFormOperation(card, upgraded, i, op) &&
+                !ChaosDirect.TrySpecialX(card, op, upgraded, out _, out _, captured)) return false;
             int parent = op.Parameters.GetValueOrDefault("triggerIndex", -1);
             if (op.Parameters.ContainsKey("triggerIndex") && (parent < 0 || parent >= i)) return false;
             bool root = IsTrigger(op) || ChaosOperationExecutor.RequiresCompositePower(op);
             int previousOwner = parent < 0 ? -1 : owner[parent];
-            owner[i] = root ? i : parent < 0 ? -1 : owner[parent];
+            owner[i] = root ? i : previousOwner;
             if (root)
             {
                 groups.Add(i, []);

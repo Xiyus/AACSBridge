@@ -10,14 +10,23 @@ internal readonly record struct ChaosFixedCard(HotCustomCardId Card, HotPileKind
 
 internal static partial class ChaosChoices
 {
-    private static bool IsFixedProducer(string template) => template is
-        "N:CreateShiv" or "N:CreateInkShiv" or "NCR:CreateSoulInHand" or "NCR:AddSweepingGazeToHand" or
-        "R:AddDebrisToHand" or "R:FillHandWithDebris" or "F:CreateJoy" or "F:CreateSadness" or
-        "D:CreateDazedInDiscard" or "D:CreateVoidInDiscard" or "D:CreateTwoWoundsInDiscard" or
-        "D:CreateSlimeInDiscard" or "D:CreateBurnInDiscard" or "NCR:CreateSoulInDraw" or "NCR:CreateSoulInDrawX" or "NCR:CreateSoulInDiscard";
+    private static HotPileKind? FixedDestination(string template) => template switch
+    {
+        "R:FillHandWithDebris" or "F:CreateJoy" or "F:CreateSadness" => HotPileKind.Hand,
+        "NCR:CreateSoulInDraw" or "NCR:CreateSoulInDrawX" => HotPileKind.Draw,
+        "NCR:CreateSoulInDiscard" or "D:CreateDazedInDiscard" or "D:CreateVoidInDiscard" or
+            "D:CreateTwoWoundsInDiscard" or "D:CreateSlimeInDiscard" or "D:CreateBurnInDiscard" => HotPileKind.Discard,
+        _ when ChaosOperationExecutor.SimpleHandDerivativeProducerTemplates.Contains(template) => HotPileKind.Hand,
+        _ => null
+    };
 
-    private static bool IsFixedTransform(string template) => template is "I:Transform" or "D:TransformStatusesToFuel" or
-        "F:TransformSadnessToJoy" or "I:ProxyAtomic_Begone" or "I:ProxyAtomic_Charge" or "I:ProxyAtomic_Guards" or "I:ProxyAtomic_Seance";
+    private static int FixedCount(GeneratorOperation op, int amount, HotPileKind destination)
+    {
+        if (destination == HotPileKind.Discard && op.Template.StartsWith("D:", StringComparison.Ordinal))
+            return ChaosOperationExecutor.ExecutableDerivativeDiscardCount(op, amount);
+        return ChaosOperationExecutor.SimpleHandDerivativeProducerTemplates.Contains(op.Template)
+            ? ChaosOperationExecutor.ExecutableOperationCount(op, amount) : amount;
+    }
 
     internal static bool SupportsUpgradeEffect(GeneratedCard card, CardUpgradeEffect effect)
     {
@@ -29,8 +38,9 @@ internal static partial class ChaosChoices
             CardUpgradeKind.ChooseExhaust => CanChooseExhaust(op),
             CardUpgradeKind.RepeatOperation => op.Template is "D:TriggerDarkPassives" or "D:TriggerLightningPassivesAtTarget",
             CardUpgradeKind.UpgradeReferencedCards => op.Template is "I:PlayExhaustedShivsAtTarget" or "F:TransformHandToTheShot",
-            CardUpgradeKind.UpgradeGeneratedCards => ChaosRandomGeneration.IsProducer(op),
-            CardUpgradeKind.UpgradeDerivative => (IsFixedProducer(op.Template) || IsFixedTransform(op.Template) || op.Template == "R:PutKingsSwordInHand") && DerivativeSlotCatalog.SupportsUpgrade(op.Template, op.DerivativeId),
+            CardUpgradeKind.UpgradeGeneratedCards => ChaosRandomGeneration.IsProducer(op) ||
+                ChaosDirect.TrySpecialX(card, op, false, out var fixedOp, out _) && ChaosRandomGeneration.IsProducer(fixedOp),
+            CardUpgradeKind.UpgradeDerivative => (DerivativeSlotCatalog.IsProducer(op.Template) || op.Template == "R:PutKingsSwordInHand") && DerivativeSlotCatalog.SupportsUpgrade(op.Template, op.DerivativeId),
             _ => false
         };
     }
@@ -88,42 +98,28 @@ internal static partial class ChaosChoices
         else if (op.DerivativeEnchantmentAmount.HasValue) return false;
         var fixedCard = new ChaosFixedCard(id, HotPileKind.Hand, upgradeToken, ink, false, false, enchantment?.Id,
             def.Id == "fuel" && ChaosRunDefinitions.AncientFuelActive);
-        if (enchantment != null && root != null) root.Derivatives[fixedCard] = op;
-
         if (op.Template == "R:PutKingsSwordInHand")
-        {
             step = new(ChaosChoiceEffect.RecoverToken, Token: fixedCard);
-            return true;
-        }
-
-        if (IsFixedTransform(op.Template))
+        else if (FixedDestination(op.Template) is { } destination)
         {
-            var replacement = fixedCard;
+            step = new(ChaosChoiceEffect.Generate, FixedCount(op, amount, destination), Token: fixedCard with { Destination = destination,
+                FillHand = op.Template == "R:FillHandWithDebris", ReserveReturn = card.Operations.Any(o => o.Template == "R:ReturnThisToHand") });
+        }
+        else
+        {
             step = op.Template switch
             {
-                "I:Transform" => new(ChaosChoiceEffect.Transform, Pick: ChaosPick.All, Filter: ChaosFilter.Attack, Token: replacement),
-                "D:TransformStatusesToFuel" => new(ChaosChoiceEffect.Transform, Pick: ChaosPick.All, Filter: ChaosFilter.Status, Token: replacement),
-                "F:TransformSadnessToJoy" => new(ChaosChoiceEffect.Transform, amount, Pick: ChaosPick.Random, Filter: ChaosFilter.Sadness, Token: replacement),
-                "I:ProxyAtomic_Begone" => new(ChaosChoiceEffect.Transform, ChaosOperationExecutor.TransformProxySelectionCount(amount), Filter: filter, Token: replacement),
-                "I:ProxyAtomic_Guards" => new(ChaosChoiceEffect.Transform, int.MaxValue, Pick: ChaosPick.Optional, Filter: filter, Token: replacement),
-                _ => new(ChaosChoiceEffect.Transform, Math.Max(1, amount), HotPileKind.Draw, Token: replacement)
+                "I:Transform" => new(ChaosChoiceEffect.Transform, Pick: ChaosPick.All, Filter: ChaosFilter.Attack, Token: fixedCard),
+                "D:TransformStatusesToFuel" => new(ChaosChoiceEffect.Transform, Pick: ChaosPick.All, Filter: ChaosFilter.Status, Token: fixedCard),
+                "F:TransformSadnessToJoy" => new(ChaosChoiceEffect.Transform, amount, Pick: ChaosPick.Random, Filter: ChaosFilter.Sadness, Token: fixedCard),
+                "I:ProxyAtomic_Begone" => new(ChaosChoiceEffect.Transform, ChaosOperationExecutor.TransformProxySelectionCount(amount), Filter: filter, Token: fixedCard),
+                "I:ProxyAtomic_Guards" => new(ChaosChoiceEffect.Transform, int.MaxValue, Pick: ChaosPick.Optional, Filter: filter, Token: fixedCard),
+                "I:ProxyAtomic_Charge" or "I:ProxyAtomic_Seance" => new(ChaosChoiceEffect.Transform, Math.Max(1, amount), HotPileKind.Draw, Token: fixedCard),
+                _ => default
             };
-            return true;
+            if (step.Effect == ChaosChoiceEffect.None) return false;
         }
-
-        var destination = op.Template switch
-        {
-            "NCR:CreateSoulInDraw" or "NCR:CreateSoulInDrawX" => HotPileKind.Draw,
-            "NCR:CreateSoulInDiscard" or "D:CreateDazedInDiscard" or "D:CreateVoidInDiscard" or
-                "D:CreateTwoWoundsInDiscard" or "D:CreateSlimeInDiscard" or "D:CreateBurnInDiscard" => HotPileKind.Discard,
-            _ => HotPileKind.Hand
-        };
-        int count = destination == HotPileKind.Discard && op.Template.StartsWith("D:", StringComparison.Ordinal)
-            ? ChaosOperationExecutor.ExecutableDerivativeDiscardCount(op, amount)
-            : op.Template is "N:CreateShiv" or "N:CreateInkShiv" or "NCR:CreateSoulInHand" or "NCR:AddSweepingGazeToHand" or "R:AddDebrisToHand"
-                ? ChaosOperationExecutor.ExecutableOperationCount(op, amount) : amount;
-        step = new(ChaosChoiceEffect.Generate, count, Token: fixedCard with { Destination = destination,
-            FillHand = op.Template == "R:FillHandWithDebris", ReserveReturn = card.Operations.Any(o => o.Template == "R:ReturnThisToHand") });
+        if (enchantment != null && root != null) root.Derivatives[fixedCard] = op;
         return true;
     }
 

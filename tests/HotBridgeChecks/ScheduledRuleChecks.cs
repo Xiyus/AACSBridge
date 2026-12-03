@@ -9,6 +9,10 @@ internal static class ScheduledRuleChecks
 {
     internal static void Run(Action<bool,string> check, Context ctx, HotRules rules, CombatHotState initial)
     {
+        var fatal = ChoiceChecks.Atom("CL:DieOnUnblockedAttack");
+        check(ChaosCombatRules.TryCompile(fatal, out var fatalRule) && fatalRule.Kind == CombatRuleKind.FatalHit &&
+            !ChaosCombatRules.TryCompile(fatal with { Template = "Unknown:FatalHit" }, out _),
+            "the native unblocked-attack death hook stays bound to the source template it actually checks");
         GeneratedCard Sample(GeneratedCharacter character, int seed, int index)
         {
             var gen = new RandomCardGenerator(character, seed);
@@ -19,7 +23,7 @@ internal static class ScheduledRuleChecks
             if (!ChaosHotCompiler.TryCompile(card, false, out var basic, out var why) || basic.Turns == null ||
                 !ChaosHotCompiler.TryCompile(card, true, out var plus, out why) || plus.Turns == null)
                 throw new InvalidOperationException(card.EnglishDescription + " | " + why + " | " +
-                    string.Join(", ",card.Operations.Select(o => $"{o.Template}({o.Scope},{o.CardTargetSlot},[{string.Join(",",o.Parameters)}],{o.RuntimeSpec?.Trigger?.Kind},known={ChaosPassiveCatalog.IsKnown(o)})")));
+                    string.Join(", ",card.Operations.Select(o => $"{o.Template}({o.Scope},{o.CardTargetSlot},[{string.Join(",",o.Parameters)}],{o.RuntimeSpec?.Trigger?.Kind},known={ChaosOperationCatalog.IsKnown(o)})")));
             ushort id = (ushort)ctx.Cards.Count;
             var def = ChaosHotImport.MakeDefinition(id, id, "RULE_" + id, HotCardDomain.Colorless,
                 CardType.Power, CardRarity.Common, TargetType.None, null, basic, plus, 0, null);

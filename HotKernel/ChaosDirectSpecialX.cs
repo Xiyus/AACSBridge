@@ -7,7 +7,7 @@ namespace AutoAnthonyCombatSolverBridge.HotKernel;
 internal static partial class ChaosDirect
 {
     // AA replaces every selected fixed slot with special_x and records the resource and numeric mask.
-    // Reconstruct the original fixed slots, then validate the converted schema and its numeric mask.
+    // On success fixedOp has passed the catalog check and AA's conversion rules.
     internal static bool TrySpecialX(GeneratedCard card, GeneratorOperation op, bool upgraded,
         out GeneratorOperation fixedOp, out DirectValue value, bool captured = false)
     {
@@ -40,8 +40,7 @@ internal static partial class ChaosDirect
         parameters.Remove("specialX");
         parameters.Remove("specialXMask");
         fixedOp = op with { RuntimeSpec = plain, Parameters = parameters };
-        if ((!ChaosHotCompiler.IsCatalogShape(fixedOp) && !ChaosPassiveCatalog.IsKnown(fixedOp))
-            || !SpecialXCardConverter.IsConvertibleOperation(fixedOp)) return false;
+        if (!ChaosOperationCatalog.IsKnown(fixedOp) || !SpecialXCardConverter.IsConvertibleOperation(fixedOp)) return false;
         value = new(explicitSlots.First(v => v.Source == "special_x").Offset, EnergyX: resource == 1, StarX: resource == 2);
         return true;
     }
@@ -63,7 +62,7 @@ internal static partial class ChaosDirect
         var op = operations[index];
         var spec = op.RuntimeSpec!;
         if (ChaosImmediateEffects.Handles(fixedOp.RuntimeSpec))
-            return ChaosEffectContract.IsImmediate(fixedOp) ? ChaosImmediateEffects.Compile(card.Type, fixedOp, value, triggered, powers) : null;
+            return ChaosImmediateEffects.Compile(card.Type, fixedOp, value, triggered, powers);
         if (op.Template is "R:DamageUpWhenDrawn" or "R:CostDownWhenDrawn" &&
             fixedOp.Parameters.Keys.All(k => k=="triggerIndex") && fixedOp.CardTargetSlot == null && fixedOp.DerivativeId == null &&
             fixedOp.DerivativeEnchantmentId == null && fixedOp.OrbOutputId == null && fixedOp.OrbSourceId == null)
@@ -74,9 +73,6 @@ internal static partial class ChaosDirect
                 return choice.Effect == ChaosChoiceEffect.Nightmare && powers?.Invoke(HotPowerId.NightmarePower) == 0
                     ? null : new(DirectKind.Choice, Choice: choice);
             if (ChaosAuxPowers.TryCompile(fixedOp,powers,out var aux)) return aux with { Amount = value };
-            if (ChaosNativePowers.TryCompile(fixedOp,powers,out var power,out short signed))
-                return new(DirectKind.Power, value, Target: PowerTarget(power.Op), Native: power,
-                    Variant: signed < 0 ? "negative_x" : "");
         }
         // A branch can use different offsets for damage and hits. Keep each slot and its own offset.
         if (op.CardTargetSlot != null || op.OrbSourceId != null || op.OrbOutputId != null || op.DerivativeId != null ||

@@ -249,7 +249,6 @@ internal sealed class DirectCoverageChecks
         Play(ref proxyResult,Compile(proxySource));
         check(proxyResult.Enemies[0].Vital.CurrentHp < 47 && proxyResult.Player.Block == 3,
             "Eradicate issues its own attack while the following Block payout still uses the earlier three-damage result");
-
     }
 
     private void CurrentBlockAndXHits()
@@ -385,6 +384,20 @@ internal sealed class DirectCoverageChecks
 
     private void OrbAndDoomScaling()
     {
+        var multicast = Compile(ChoiceChecks.Card(ChoiceChecks.Atom("I:ProxyAtomic_MultiCast")) with { Cost = -1 });
+        var paid = State();
+        paid.Cards[paid.PlayStart].Flags |= HotCardFlags.CostsX;
+        var scratch = new HotExecScratch();
+        HotColdSidecar? cold = null;
+        HotCombatEngine.ChannelOrb(ref paid, ref cold, rules, scratch, HotOrbId.Frost);
+        HotCombatEngine.ChannelOrb(ref paid, ref cold, rules, scratch, HotOrbId.Lightning);
+        var unpaid = paid;
+        Play(ref unpaid, multicast);
+        paid.Cards[paid.PlayStart].CapturedEnergy = 3;
+        Play(ref paid, multicast);
+        check(unpaid.OrbCount == 2 && paid.OrbCount == 1 && paid.Orbs[0].OrbTypeId == (byte)HotOrbId.Lightning,
+            "MultiCast at zero X leaves the queue intact and repeated evokes remove only the first orb on the final iteration");
+
         var statuses = State((10,4,HotPileKind.Hand), (11,4,HotPileKind.Draw), (12,4,HotPileKind.Exhaust));
         statuses.OrbCount = 3;
         statuses.Orbs[0].OrbTypeId = (byte)HotOrbId.Frost;

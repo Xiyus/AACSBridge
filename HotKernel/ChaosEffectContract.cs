@@ -101,8 +101,31 @@ internal static class ChaosEffectContract
         return new(reviewed.ToLookup(a => a.Template, StringComparer.Ordinal), immediate);
     }
 
+    // These families choose their behavior from the reviewed runtime operands. Compare the
+    // actual dispatch path for each installed atom before sharing a contract across names.
+    // Card-owned callbacks and original handlers can still depend on the exact template.
+    private static string ContractKey(GeneratorOperation op)
+    {
+        if (ChaosPileEffects.Handles(op)) return "@pile";
+        if (ChaosRandomGeneration.IsStructured(op)) return "@effect";
+        if (ChaosPassiveRules.HasRule(op.Template) || ChaosOperationExecutor.RequiresOriginalOperationRoute(op.Template) ||
+            op.Template.StartsWith("F:", StringComparison.Ordinal)) return op.Template;
+        // ConfigureCore and the composite event handlers look up these counters, filters and
+        // debuffs by source template. The same printed trigger under a new name won't fire.
+        if (op.Template is "CL:AfterTurns" or "CL:DieOnUnblockedAttack" or "CL:FirstAttackOrSkillEachTurn" or
+            "CL:EveryCardsDrawn" or "CL:EveryCardsPlayedThisTurn" or "A:whenSoulPlayed" or
+            "A:whenLightningEvoked" or "A:whenOneStarSpent" or "A:whenEnergySpent") return op.Template;
+        return (op.Scope, op.RuntimeSpec!) switch
+        {
+            (OperationScope.ConditionalTrigger, { Opcode: "condition", Condition: not null, Trigger: null }) => "@effect",
+            (OperationScope.AbilityTrigger, { Opcode: "trigger", Trigger: not null }) => "@effect",
+            (OperationScope.AbilityRule, { Opcode: "combat_rule" }) when ChaosOperationExecutor.RequiresCompositePower(op) => "@effect",
+            _ => op.Template
+        };
+    }
+
     private static string Layout(ComponentAtom atom, GeneratorOperation op) => string.Join('\t',
-        ChaosPileEffects.Handles(op) ? "@pile" : op.Template, op.Scope, atom.CardReference, op.RequiresSingleTarget,
+        ContractKey(op), op.Scope, atom.CardReference, op.RequiresSingleTarget,
         ChaosEffectOperands.Describe(op.RuntimeSpec!), ChaosOperationExecutor.RequiresCompositePower(op),
         ChaosOperationExecutor.RequiresOriginalOperationRoute(op.Template), ChaosOperationExecutor.StructuredSelfPowerRoute(op.RuntimeSpec!) ?? "-",
         CardEffectRules.UsesExplicitRandomEnemyTarget(op), CardEffectRules.RequiresSingleEnemyTarget(op),
@@ -139,10 +162,6 @@ internal static class ChaosEffectContract
         string stamp = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n',evidence))));
         return Layout(atom,op) + "\t" + stamp;
     }
-
-    internal static bool HasExternalHandler(GeneratorOperation op) => op.RuntimeSpec is {} spec &&
-        !ChaosImmediateEffects.Handles(spec) && !ChaosPileEffects.Handles(op) &&
-        !ChaosOperationExecutor.RequiresOriginalOperationRoute(op.Template) && ComponentRuntimeApi.HasRoute(spec.Opcode, spec.Variant);
 
     private static IEnumerable<string> MethodsFor(GeneratorOperation op)
     {

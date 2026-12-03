@@ -10,7 +10,7 @@ internal enum ChaosChoiceEffect
     ToDrawTop, ToDiscard, Retain, Ethereal, SlyThisTurn, DrawToFull, ExhaustStatuses, ExhaustShoot, Generate, Transform,
     CloneSelf, CloneSelfFree, CloneSelected, FreeHand, ReduceAttackCost, LookChooseDiscard,
     PlayTop, PlayTopSequential, PlayTopExhaust, PlayRandomAttack, PlaySelected, PlayCheapest, PlayExhausted,
-    EventPlay, EventUpgrade, EventToHand, EventToDraw, EventClone, ShuffleAll, DrawUntilNonAttack, DrawDiscardNonZero,
+    EventPlay, EventToHand, EventToDraw, ShuffleAll, DrawUntilNonAttack, DrawDiscardNonZero,
     DrawRetain, PlayMelodies, Transfigure, HiddenGem, BeatDown, Catastrophe, RecoverToken, TransformRandom, TransformToCopy,
     ReturnSource, DrawSource, ReturnSourceNow, PlaySourceCard, Nightmare, AfterPlaySadness, RandomDrawOffer, RecoverZeroCost, Channel, EvokeFirst, EvokeLast,
     EvokeAll, PassiveFirst, PassiveMatching, PassiveLightningAtTarget, AddSlots, RemoveSlots, DrawPerOrbType
@@ -47,7 +47,7 @@ internal static partial class ChaosChoices
     internal static bool IsGeneratedUpgradeShape(GeneratedCard card, int index, GeneratorOperation upgraded)
     {
         var original = card.Operations[index];
-        if (original.RuntimeSpec == null || upgraded.RuntimeSpec == null || !ChaosHotCompiler.IsCatalogShape(original) ||
+        if (original.RuntimeSpec == null || upgraded.RuntimeSpec == null || !ChaosOperationCatalog.HasExactOnPlayShape(original) ||
             original.Template != upgraded.Template || original.Scope != upgraded.Scope || original.RequiresSingleTarget != upgraded.RequiresSingleTarget ||
             !CanChooseExhaust(original) || card.Upgrade?.Effects.Any(e => e.OperationIndex == index && e.Kind == CardUpgradeKind.ChooseExhaust) != true)
             return false;
@@ -102,12 +102,8 @@ internal static partial class ChaosChoices
         if (spec.Values.Any(v => v.Source != "fixed" || v.BaseValue is < 0 or > short.MaxValue ||
             (long)v.BaseValue + v.Offset is < 0 or > short.MaxValue)) return false;
         int amount = PrintedAmount(op);
-        if (ChaosPileEffects.Handles(op))
-        {
-            step = ChaosPileEffects.Bind(spec, amount);
-            return true;
-        }
-        if (IsFixedProducer(op.Template) || IsFixedTransform(op.Template) || op.Template is "I:PlayExhaustedShivsAtTarget" or "R:PutKingsSwordInHand")
+        if (ChaosPileEffects.TryBind(op, amount, out step)) return true;
+        if (DerivativeSlotCatalog.IsProducer(op.Template) || op.Template is "I:PlayExhaustedShivsAtTarget" or "R:PutKingsSwordInHand")
         {
             var transformFilter = ChaosFilter.Any;
             if (op.CardTargetSlot != null && (op.Template is not ("I:ProxyAtomic_Begone" or "I:ProxyAtomic_Guards") ||
@@ -116,18 +112,20 @@ internal static partial class ChaosChoices
         }
         if (HasDerivative(op)) return false;
         if (ChaosRandomGeneration.TryCompile(card, upgraded, index, op, amount, out step)) return true;
-        if (op.CardTargetSlot == "thisCard" && op.Template is "CL:ReturnThisToHand" or "R:ReturnThisToHand" or "R:PutThisOnDraw")
+        if (op.CardTargetSlot is null or "thisCard")
         {
-            step = new(op.Template switch { "CL:ReturnThisToHand" => ChaosChoiceEffect.ReturnSourceNow,
-                "R:PutThisOnDraw" => ChaosChoiceEffect.DrawSource, _ => ChaosChoiceEffect.ReturnSource });
-            return true;
-        }
-        if ((op.CardTargetSlot is null or "thisCard") && (op.Template is "D:CreateZeroCostCopyInDiscard" or "NCR:CreateCopyInDiscard" ||
-            op.Template == "N:Create" && spec.Opcode == "create_copy" && spec.Variant == "this_card" && spec.DestinationZone == "discard"))
-        {
-            step = new(op.Template == "D:CreateZeroCostCopyInDiscard" ? ChaosChoiceEffect.CloneSelfFree : ChaosChoiceEffect.CloneSelf,
-                op.Template == "N:Create" ? ChaosOperationExecutor.ExecutableOperationCount(op, amount) : 1);
-            return true;
+            step = op.Template switch
+            {
+                "CL:ReturnThisToHand" => new(ChaosChoiceEffect.ReturnSourceNow),
+                "R:ReturnThisToHand" => new(ChaosChoiceEffect.ReturnSource),
+                "R:PutThisOnDraw" => new(ChaosChoiceEffect.DrawSource),
+                "D:CreateZeroCostCopyInDiscard" => new(ChaosChoiceEffect.CloneSelfFree),
+                "NCR:CreateCopyInDiscard" => new(ChaosChoiceEffect.CloneSelf),
+                "N:Create" when spec is { Opcode: "create_copy", Variant: "this_card", DestinationZone: "discard" } =>
+                    new(ChaosChoiceEffect.CloneSelf, ChaosOperationExecutor.ExecutableOperationCount(op, amount)),
+                _ => default
+            };
+            if (step.Effect != ChaosChoiceEffect.None) return true;
         }
         var filter = ChaosFilter.Any;
         if (op.CardTargetSlot is not null)
@@ -158,8 +156,6 @@ internal static partial class ChaosChoices
 
         step = (op.Template, spec.Variant) switch
         {
-            ("N:Discard", "selected") => new(ChaosChoiceEffect.Discard, amount),
-            ("N:DiscardAll", "all") => new(ChaosChoiceEffect.Discard, Pick: ChaosPick.All),
             ("I:DiscardHandDrawSame", _) => new(ChaosChoiceEffect.DiscardAndRedraw, Pick: ChaosPick.All),
             ("I:FreeHandThisTurn", _) => new(ChaosChoiceEffect.FreeHand),
             ("D:ShuffleAllUnexhaustedIntoDraw", _) => new(ChaosChoiceEffect.ShuffleAll),
@@ -181,9 +177,6 @@ internal static partial class ChaosChoices
             ("F:PlayMelodyCards", _) => new(ChaosChoiceEffect.PlayMelodies, FoolMelodySubset.Mask(op)),
             ("F:TransformSadnessToCopy", _) => new(ChaosChoiceEffect.TransformToCopy, amount, Pick: ChaosPick.Random, Filter: ChaosFilter.Sadness),
             ("F:TransformThisToSadness", _) => new(ChaosChoiceEffect.AfterPlaySadness),
-            ("R:ReturnThisToHand", _) => new(ChaosChoiceEffect.ReturnSource),
-            ("R:PutThisOnDraw", _) => new(ChaosChoiceEffect.DrawSource),
-            ("CL:ReturnThisToHand", _) => new(ChaosChoiceEffect.ReturnSourceNow),
             ("CL:TransformSelectedHandCards", _) => new(ChaosChoiceEffect.TransformRandom,
                 bound ? ChaosOperationExecutor.SelectionCountForEffect(op, amount) : amount, Filter: filter),
             ("I:GrantSlyToHandSkillThisTurn", _) => new(ChaosChoiceEffect.SlyThisTurn, Filter: ChaosFilter.SkillWithoutSly),
@@ -212,7 +205,6 @@ internal static partial class ChaosChoices
             ("I:ExhaustRandomAttack", "i_exhaustselectedattack") => new(ChaosChoiceEffect.Exhaust, Filter: ChaosFilter.Attack),
             ("CL:ExhaustUpToHandCards", _) => new(ChaosChoiceEffect.Exhaust, amount, Pick: ChaosPick.Optional),
             ("D:ExhaustSelectedHandCard", _) when bound => new(ChaosChoiceEffect.Exhaust, Filter: filter),
-            ("NCR:ExhaustSelectedDrawCard", _) => new(ChaosChoiceEffect.Exhaust, atLeastOne, HotPileKind.Draw),
             ("F:ExhaustSadness", _) => new(ChaosChoiceEffect.Exhaust, Pick: ChaosPick.All, Filter: ChaosFilter.Sadness),
             ("F:ExhaustShoot", _) => new(ChaosChoiceEffect.ExhaustShoot),
             ("F:TransformHandToTheShot", _) => new(ChaosChoiceEffect.Transform, amount, Token: new(HotCustomCardId.TheShot,
@@ -226,7 +218,6 @@ internal static partial class ChaosChoices
             ("N:Move", "random") => new(ChaosChoiceEffect.ToHandIfSpace, 1, HotPileKind.Discard, ChaosPick.Random, ChaosFilter.Attack),
             ("N:Move", "selected") or ("R:MoveDiscardCardToDrawTop", _) =>
                 new(ChaosChoiceEffect.ToDrawTop, 1, HotPileKind.Discard),
-            ("N:MoveDiscardCardToHand", _) => new(ChaosChoiceEffect.ToHandIfSpace, atLeastOne, HotPileKind.Discard),
             ("D:MoveDiscardCardToHand", _) or ("NCR:MoveDiscardCardToHand", _) => new(ChaosChoiceEffect.ToHandIfSpace, 1, HotPileKind.Discard),
             ("CL:ChooseDrawCardToHand", _) => new(ChaosChoiceEffect.ToHand, 1, HotPileKind.Draw),
             ("CL:MoveSelectedAttackDrawToHand", _) => new(ChaosChoiceEffect.ToHand, 1, HotPileKind.Draw, Filter: ChaosFilter.Attack),
@@ -266,7 +257,7 @@ internal static partial class ChaosChoices
         var op = operations[index];
         step = default;
         if (op.RuntimeSpec is not { SchemaVersion: 1, Condition: null, Trigger: null } spec ||
-            !ChaosHotCompiler.IsCatalogShape(op) || op.Parameters.Keys.Any(k => k != "triggerIndex") ||
+            !ChaosOperationCatalog.HasExactOnPlayShape(op) || op.Parameters.Keys.Any(k => k != "triggerIndex") ||
             op.OrbSourceId != null || op.OrbOutputId != null || HasDerivative(op) ||
             op.CardTargetSlot is not (null or "eventCard") && !(op.CardTargetSlot == "thisCard" && op.Template is "R:PlayThisCard" or "I:PlayThisCard"))
             return TryCompile(card, upgraded, index, operations, out step, triggered:true);
@@ -296,7 +287,7 @@ internal static partial class ChaosChoices
     }
 
     // None represents AA's random output. For a source it never matches any concrete orb.
-    private static HotOrbId OrbKind(string slot) => slot switch
+    internal static HotOrbId OrbKind(string slot) => slot switch
     {
         "lightning" => HotOrbId.Lightning, "frost" => HotOrbId.Frost, "dark" => HotOrbId.Dark,
         "plasma" => HotOrbId.Plasma, "glass" => HotOrbId.Glass, "random" => HotOrbId.None,

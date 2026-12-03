@@ -7,62 +7,46 @@ namespace AutoAnthonyCombatSolverBridge.HotKernel;
 
 internal static class ChaosProxyEffects
 {
-    internal static bool TryCompile(GeneratedCard card, bool upgraded, int index, IReadOnlyList<GeneratorOperation> operations,
-        out ChaosDirectStep step)
+    internal static bool TryCompile(GeneratedCard card, GeneratorOperation op, out ChaosDirectStep step)
     {
         step = null!;
-        var op = operations[index];
-        if (!op.Template.Contains(":ProxyAtomic_", StringComparison.Ordinal)
-            || op.RuntimeSpec is not { Target: "self", Condition: null, Trigger: null } spec
+        if (op.RuntimeSpec is not { Target: "self", Condition: null, Trigger: null } spec
             || CardEffectRules.UsesExplicitRandomEnemyTarget(op) || ChaosOperationExecutor.RequiresCompositePower(op)
             || op.Parameters.Keys.Any(k => k != "triggerIndex") || op.CardTargetSlot != null || op.DerivativeId != null
             || op.DerivativeEnchantmentId != null || op.DerivativeEnchantmentAmount.HasValue
             || op.OrbOutputId is { } output && (!OrbSlotCatalog.UsesOutput(op.Template) || !OrbSlotCatalog.IsKnownId(output))
             || op.OrbSourceId is { } source && (!OrbSlotCatalog.UsesSource(op.Template) || !OrbSlotCatalog.IsKnownId(source))) return false;
-        var amount = new DirectValue(0);
-        var channel = default(ChaosChoiceStep);
         switch (op.Template)
         {
-            case "CL:ProxyAtomic_Anointed":
-            case "I:ProxyAtomic_DoubleEnergy":
-            case "CL:ProxyAtomic_Alchemize":
-            case "I:ProxyAtomic_Eidolon":
-                if (spec.Values.Count != 0) return false;
-                break;
+            case "CL:ProxyAtomic_Anointed" or "CL:ProxyAtomic_Alchemize" or "I:ProxyAtomic_Eidolon" when spec.Values.Count == 0:
+                step = new(DirectKind.Proxy, Variant: op.Template, GateOnly: true);
+                return true;
+            case "I:ProxyAtomic_DoubleEnergy" when spec.Values.Count == 0:
+                step = new(DirectKind.Native, Native: new(HotCardOpKind.GainEnergy), ReadCurrentEnergy: true, GateOnly: true);
+                return true;
             case "I:ProxyAtomic_MultiCast":
             case "I:ProxyAtomic_Tempest":
                 if (spec.Values is not [{ Id: "amount", Source: "energy_x", BaseValue: 0 } v] || card.Cost != -1) return false;
-                amount = new(v.Offset, EnergyX: true);
-                if (op.Template == "I:ProxyAtomic_Tempest") channel = Channel(op);
-                break;
+                var effect = op.Template == "I:ProxyAtomic_MultiCast" ? new ChaosChoiceStep(ChaosChoiceEffect.EvokeFirst) : Channel(op);
+                step = new(DirectKind.Choice, Choice: effect with { DynamicCount = new(v.Offset, EnergyX: true) }, GateOnly: true);
+                return true;
             case "I:ProxyAtomic_Voltaic":
                 if (spec.Values.Count != 0 || !Enum.TryParse<HotOrbId>(OrbSlotCatalog.ResolveSource(op.OrbSourceId, op.Template)?.Id,
                     true, out var previous) || previous == HotOrbId.None) return false;
-                amount = new((int)previous);
-                channel = Channel(op);
-                break;
+                step = new(DirectKind.Choice, new((int)previous), Variant: "previous_channels", Choice: Channel(op), GateOnly: true);
+                return true;
             default: return false;
         }
-        step = new(DirectKind.Proxy, amount, Variant: op.Template, Choice: channel);
-        return true;
     }
 
     private static ChaosChoiceStep Channel(GeneratorOperation op) =>
-        new(ChaosChoiceEffect.Channel, Orb: OrbSlotCatalog.ResolveOutput(op.OrbOutputId, op.Template)?.Id switch
-        {
-            "lightning" => HotOrbId.Lightning, "frost" => HotOrbId.Frost, "dark" => HotOrbId.Dark,
-            "plasma" => HotOrbId.Plasma, "glass" => HotOrbId.Glass, "random" => HotOrbId.None,
-            _ => throw new InvalidOperationException("Unknown AA orb output")
-        });
+        new(ChaosChoiceEffect.Channel, Orb: ChaosChoices.OrbKind(OrbSlotCatalog.ResolveOutput(op.OrbOutputId, op.Template)!.Id));
 
     internal static void Execute(ChaosDirectStep op, ref CombatHotState s, ref HotColdSidecar? cold, HotRules rules,
-        HotExecScratch scratch, int energyX, int starX, int playOffsetInPlay)
+        HotExecScratch scratch)
     {
         switch (op.Variant)
         {
-            case "I:ProxyAtomic_DoubleEnergy":
-                HotCombatEngine.GainEnergy(ref s, rules, s.Energy);
-                break;
             case "CL:ProxyAtomic_Alchemize":
                 if (HotPotions.TryProcureRandomCombatPotion(ref s, ref cold, rules, scratch))
                 {
@@ -70,15 +54,6 @@ internal static class ChaosProxyEffects
                     s.Growth[4]++;
                     s.LongTermResourceValue += 20;
                 }
-                break;
-            case "I:ProxyAtomic_Tempest":
-            case "I:ProxyAtomic_Voltaic":
-                int count = op.Variant == "I:ProxyAtomic_Voltaic" ? ChaosChoices.PreviousChannels(in s, (HotOrbId)op.Amount.Resolve(0, 0)) : op.Amount.Resolve(energyX, starX);
-                ChaosChoices.Execute(op.Choice with { Count = count }, ref s, ref cold, rules, scratch, playOffsetInPlay, -1);
-                break;
-            case "I:ProxyAtomic_MultiCast":
-                int repeats = op.Amount.Resolve(energyX, starX);
-                if (repeats > 0 && s.OrbCount != 0) HotCombatEngine.EvokeOrb(ref s, ref cold, rules, scratch, 0, repeats);
                 break;
             case "CL:ProxyAtomic_Anointed":
             case "I:ProxyAtomic_Eidolon":

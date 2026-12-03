@@ -21,6 +21,13 @@ internal static class EffectMigrationChecks
             return;
         }
         var harmony = new Harmony("AACS.Tests.EffectMigration");
+        if (scenario == "shared")
+        {
+            harmony.Patch(AccessTools.PropertyGetter(typeof(ImmutableComponentCatalog), "Atoms"),
+                postfix: new HarmonyMethod(typeof(EffectMigrationChecks), nameof(AddEquivalentEffects)));
+            CheckEquivalentEffects(check);
+            return;
+        }
         if (scenario == "wording")
             harmony.Patch(AccessTools.PropertyGetter(typeof(ImmutableComponentCatalog),"Atoms"),
                 postfix: new HarmonyMethod(typeof(EffectMigrationChecks), nameof(ChangeWording)));
@@ -78,6 +85,50 @@ internal static class EffectMigrationChecks
             check(forms == 980,"wording-only changes compile full generated cards in both forms across seven pools");
         }
         Console.WriteLine($"Checked {atoms.Length} entries across {Enum.GetValues<GeneratedCharacter>().Length} pools.");
+    }
+
+    private static void AddEquivalentEffects(ref IReadOnlyList<ComponentAtom> __result)
+    {
+        var aliases = __result.Where(a => a.Template is "C:ifExhaustPileAtLeast" or "A:turnStart" or "N:AddRandomColorlessToHand" or "CL:AfterTurns")
+            .Select(a => a with { Template = "Alias:" + a.Template, RuntimeSpec = OperationRuntimeSpecCompiler.GetOrCompile(a) });
+        __result = [.. __result, .. aliases];
+    }
+
+    private static void CheckEquivalentEffects(Action<bool,string> check)
+    {
+        var renamedCounter = ChoiceChecks.Atom("Alias:CL:AfterTurns");
+        var linked = ChoiceChecks.Atom("N:E") with { Parameters = new Dictionary<string,int> { ["triggerIndex"] = 0 } };
+        check(!ChaosHotCompiler.TryCompile(ChoiceChecks.Card(renamedCounter,linked),false,out _,out _),
+            "a renamed native countdown cannot reuse a counter initialized by exact template");
+        foreach (var template in new[] { "C:ifExhaustPileAtLeast", "A:turnStart", "N:AddRandomColorlessToHand" })
+        {
+            var source = ChoiceChecks.Atom(template);
+            var alias = ChoiceChecks.Atom("Alias:" + template);
+            var payoff = ChoiceChecks.Atom("N:E") with { Parameters = new Dictionary<string,int> { ["triggerIndex"] = 0 } };
+            GeneratedCard Host(GeneratorOperation op) => template == "N:AddRandomColorlessToHand"
+                ? ChoiceChecks.Card(op, ChoiceChecks.Atom("N:B")) : ChoiceChecks.Card(op, payoff);
+            foreach (bool plus in new[] { false, true })
+            {
+                check(ChaosHotCompiler.TryCompile(Host(source),plus,out var reference,out _), $"original {template} compiles");
+                check(ChaosHotCompiler.TryCompile(Host(alias),plus,out var renamed,out var reason),
+                    $"installed equivalent {template} uses the same adapter (upgraded={plus}): {reason}");
+                if (reference.Turns is { } turn)
+                    check(renamed.Turns is { } other && other.Event == turn.Event && other.Hook == turn.Hook &&
+                        other.Once == turn.Once && other.Threshold == turn.Threshold, "same trigger event, phase, and lifetime");
+                else if (template == "C:ifExhaustPileAtLeast")
+                    check(renamed.Direct!.Steps[0] == reference.Direct!.Steps[0] &&
+                        renamed.Direct.Steps[1] == reference.Direct.Steps[1], "same guard, threshold, and linked payoff");
+                else
+                {
+                    var actual = renamed.Direct!.Steps[0].Choice;
+                    var original = reference.Direct!.Steps[0].Choice;
+                    check(actual.Effect == original.Effect && actual.Random == original.Random && actual.Count == original.Count,
+                        "same generator, pool and count");
+                }
+                var unknown = alias with { RuntimeSpec = alias.RuntimeSpec! with { Flags = [..alias.RuntimeSpec!.Flags, "unknown_side_effect"] } };
+                check(!ChaosHotCompiler.TryCompile(Host(unknown),plus,out _,out _), "unknown operands still reject the whole card");
+            }
+        }
     }
 
     private sealed class ExternalHandler : AutoAnthony.IComponentRuntimeHandler

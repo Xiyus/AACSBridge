@@ -4,135 +4,82 @@ using CombatSolver.HotKernel;
 
 namespace AutoAnthonyCombatSolverBridge.HotKernel;
 
-internal static class ChaosNativePowers
+internal static partial class ChaosDirect
 {
-    // Map the power actually applied by AA. A temporary stat loss, for example, has
-    // its own native power, stacking, and removal hooks.
-    internal static bool TryCompile(GeneratorOperation op, Func<HotPowerId, ushort>? ensurePower,
-        out HotCardEffectOp effect, out short amount)
+    // The caller has admitted the installed handler and validated the value sources.
+    // Structured common powers are bound by ChaosImmediateRoute before reaching these handlers.
+    private static ChaosDirectStep? CompileNativePower(GeneratorOperation op, Func<HotPowerId, ushort>? ensurePower)
     {
-        effect = default;
-        amount = 0;
-        if (op.RuntimeSpec is not { SchemaVersion: 1, Condition: null, Trigger: null } spec
-            || op.CardTargetSlot != null || op.DerivativeId != null || op.DerivativeEnchantmentId != null
-            || op.DerivativeEnchantmentAmount.HasValue || op.OrbSourceId != null || op.OrbOutputId != null
-            || op.Parameters.Keys.Any(key => key != "triggerIndex")
-            || !ChaosHotCompiler.IsCatalogShape(op) && !ChaosPassiveCatalog.IsKnown(op)
-            || ChaosOperationExecutor.RequiresCompositePower(op)) return false;
-
-        var power = op.Template switch
+        var spec = op.RuntimeSpec!;
+        if (spec.Trigger != null || ChaosOperationExecutor.RequiresCompositePower(op)) return null;
+        var amount = Value(spec, "amount");
+        const HotCardOpKind self = HotCardOpKind.ApplyPowerSelf, enemy = HotCardOpKind.ApplyPowerTarget,
+            all = HotCardOpKind.ApplyPowerAllEnemies;
+        ChaosDirectStep? Apply(HotPowerId power, HotCardOpKind kind = self, string variant = "") =>
+            BindPower(kind, power, amount, ensurePower, variant);
+        ChaosDirectStep? One(HotPowerId power, HotCardOpKind kind = self) =>
+            BindPower(kind, power, new(1), ensurePower, gateOnly: true);
+        ChaosDirectStep? AtLeastOne(HotPowerId power) => BindPower(self, power,
+            amount.EnergyX || amount.StarX ? amount : new(Math.Max(1, amount.Value)), ensurePower,
+            amount.EnergyX || amount.StarX ? "at_least_one" : "");
+        ChaosDirectStep? Loss(HotCardOpKind kind, bool gateOnly = false) =>
+            BindPower(kind, HotPowerId.StrengthPower, amount.EnergyX || amount.StarX ? amount : new(-amount.Value),
+                ensurePower, amount.EnergyX || amount.StarX ? "negative_x" : "", gateOnly);
+        return op.Template switch
         {
-            "F:Aim" => HotPowerId.AimPower,
-            "F:Stretch" => HotPowerId.StretchPower,
-            "F:TemporaryThorns" => HotPowerId.ChoBarbsPower,
-            "F:OnlyCardsThisTurn" => HotPowerId.EncorePower,
-            "F:Quietus" => HotPowerId.QuietusPower,
-            "F:Honing" => HotPowerId.HoningPower,
-            "F:Serrated" => HotPowerId.SerratedArrowsPower,
-            "F:ShotVulnerable" => HotPowerId.DislikeYouPower,
-            "F:ReplayWahCho" when FoolMelodySubset.Mask(op) == 3 => HotPowerId.KiVersePower,
-            "N:TempDex" => HotPowerId.AnticipatePower,
-            "N:LoseDex" or "D:GainDexterity" => HotPowerId.DexterityPower,
-            "N:TempStrength" or "I:GainTemporaryStrength" => HotPowerId.SetupStrikePower,
-            "D:GainStrength" or "NCR:LoseStrength" or "NCR:TargetLoseStrength" or "R:EnemiesLoseStrength" => HotPowerId.StrengthPower,
-            "R:ReflectBlockedDamageThisTurn" => HotPowerId.ReflectPower,
-            "R:KingsSwordDoubleDamageThisTurn" => HotPowerId.ConquerorPower,
-            "R:KingsSwordHitsAllEnemies" => HotPowerId.SeekingEdgePower,
-            "D:NextPowerCostsZero" => HotPowerId.FreePowerPower,
-            "D:LoseFocus" => HotPowerId.FocusPower,
-            "N:KeepBlockNextTurn" => HotPowerId.BlurPower,
-            "N:NextTurnBlock" => HotPowerId.BlockNextTurnPower,
-            "N:NextTurnDraw" => HotPowerId.DrawCardsNextTurnPower,
-            "N:NextTurnEnergy" or "D:NextTurnEnergy" or "NCR:NextTurnEnergy" => HotPowerId.EnergyNextTurnPower,
-            "N:RetainHandThisTurn" => HotPowerId.RetainHandPower,
-            "N:AllTempStrengthLoss" or "T:TempStrengthLoss" => HotPowerId.ManglePower,
-            "I:ReplayNextSkills" => HotPowerId.BurstPower,
-            "I:NextSkillCostsZero" => HotPowerId.FreeSkillPower,
-            "I:DoubleAttackDamageNextTurn" => HotPowerId.ShadowStepPower,
-            "I:DoubleBlockThisTurn" => HotPowerId.ShadowmeldPower,
-            "I:PreventDrawThisTurn" => HotPowerId.NoDrawPower,
-            "A:rulePoisonExtraTriggers" => HotPowerId.AccelerantPower,
-            "A:ruleShivBonusDamage" => HotPowerId.AccuracyPower,
-            "A:ruleUnblockedAttackPoison" => HotPowerId.EnvenomPower,
-            "A:ruleShivsHitAll" => HotPowerId.FanOfKnivesPower,
-            "A:rulePlayedSkillsGainSly" => HotPowerId.MasterPlannerPower,
-            "A:ruleShivsRetainAndFirstBonus" => HotPowerId.PhantomBladesPower,
-            "A:ProxyAtomic_Buffer" => HotPowerId.BufferPower,
-            "A:ProxyAtomic_Calcify" => HotPowerId.CalcifyPower,
-            "A:ProxyAtomic_Lethality" => HotPowerId.LethalityPower,
-            "A:ProxyAtomic_Parry" => HotPowerId.ParryPower,
-            "A:ProxyAtomic_Royalties" => HotPowerId.RoyaltiesPower,
-            "A:ProxyAtomic_SwordSage" => HotPowerId.SwordSagePower,
-            "I:ProxyAtomic_ForegoneConclusion" => HotPowerId.ForegoneConclusionPower,
-            "A:ProxyAtomic_ForbiddenGrimoire" => HotPowerId.ForbiddenGrimoirePower,
-            "I:ProxyAtomic_SignalBoost" => HotPowerId.SignalBoostPower,
-            "A:VoidFormFirstCardsFree" => HotPowerId.VoidFormPower,
-            _ => StructuredPower(spec)
+            "F:Aim" => Apply(HotPowerId.AimPower, variant: "aim"),
+            "F:Stretch" => Apply(HotPowerId.StretchPower),
+            "F:TemporaryThorns" => Apply(HotPowerId.ChoBarbsPower),
+            "F:OnlyCardsThisTurn" => Apply(HotPowerId.EncorePower),
+            "F:Quietus" => Apply(HotPowerId.QuietusPower),
+            "F:Honing" => Apply(HotPowerId.HoningPower),
+            "F:Serrated" => Apply(HotPowerId.SerratedArrowsPower),
+            "F:ShotVulnerable" => Apply(HotPowerId.DislikeYouPower, enemy),
+            "F:ReplayWahCho" or "F:MelodyReplay" when FoolMelodySubset.Mask(op) == 3 => Apply(HotPowerId.KiVersePower),
+            "N:TempDex" => Apply(HotPowerId.AnticipatePower),
+            "NCR:TargetLoseStrength" => Loss(enemy),
+            "R:EnemiesLoseStrength" => Loss(all),
+            "R:ReflectBlockedDamageThisTurn" => One(HotPowerId.ReflectPower),
+            "R:KingsSwordDoubleDamageThisTurn" => One(HotPowerId.ConquerorPower, enemy),
+            "R:KingsSwordHitsAllEnemies" => One(HotPowerId.SeekingEdgePower),
+            "D:NextPowerCostsZero" => One(HotPowerId.FreePowerPower),
+            "N:KeepBlockNextTurn" => One(HotPowerId.BlurPower),
+            "N:NextTurnDraw" => BindPower(self, HotPowerId.DrawCardsNextTurnPower, Value(spec, "draw"), ensurePower),
+            "I:ReplayNextSkills" => Apply(HotPowerId.BurstPower),
+            "I:NextSkillCostsZero" => One(HotPowerId.FreeSkillPower),
+            "I:DoubleAttackDamageNextTurn" => One(HotPowerId.ShadowStepPower),
+            "I:DoubleBlockThisTurn" => One(HotPowerId.ShadowmeldPower),
+            "I:PreventDrawThisTurn" => One(HotPowerId.NoDrawPower),
+            "A:rulePoisonExtraTriggers" => Apply(HotPowerId.AccelerantPower),
+            "A:ruleShivBonusDamage" => Apply(HotPowerId.AccuracyPower),
+            "A:ruleUnblockedAttackPoison" => Apply(HotPowerId.EnvenomPower),
+            "A:ruleShivsHitAll" => One(HotPowerId.FanOfKnivesPower),
+            "A:rulePlayedSkillsGainSly" => One(HotPowerId.MasterPlannerPower),
+            "A:ruleShivsRetainAndFirstBonus" => Apply(HotPowerId.PhantomBladesPower),
+            "A:ProxyAtomic_Buffer" => AtLeastOne(HotPowerId.BufferPower),
+            "A:ProxyAtomic_Calcify" => AtLeastOne(HotPowerId.CalcifyPower),
+            "A:ProxyAtomic_Lethality" => AtLeastOne(HotPowerId.LethalityPower),
+            "A:ProxyAtomic_Parry" => AtLeastOne(HotPowerId.ParryPower),
+            "A:ProxyAtomic_Royalties" => AtLeastOne(HotPowerId.RoyaltiesPower),
+            "A:ProxyAtomic_SwordSage" => AtLeastOne(HotPowerId.SwordSagePower),
+            "I:ProxyAtomic_ForegoneConclusion" => AtLeastOne(HotPowerId.ForegoneConclusionPower),
+            "A:ProxyAtomic_ForbiddenGrimoire" => One(HotPowerId.ForbiddenGrimoirePower),
+            "I:ProxyAtomic_SignalBoost" => One(HotPowerId.SignalBoostPower),
+            "A:VoidFormFirstCardsFree" => AtLeastOne(HotPowerId.VoidFormPower),
+            "T:XWeak" when amount.EnergyX => BindPower(enemy, HotPowerId.WeakPower, amount, ensurePower, gateOnly: true),
+            "T:XStrengthLoss" when amount.EnergyX => Loss(enemy, gateOnly: true),
+            "NCR:NextVoidCostsZero" => One(HotPowerId.VeilpiercerPower),
+            "CL:NoBlockFromCards" => BindPower(self, HotPowerId.NoBlockPower, Value(spec, "duration"), ensurePower),
+            "CL:GainNextTurnBlockEqualCurrent" => BindPower(self, HotPowerId.BlockNextTurnPower, default, ensurePower, "current_block"),
+            _ => null
         };
-        if (power == HotPowerId.None) return false;
-        int value;
-        if (op.Template is "N:KeepBlockNextTurn" or "N:RetainHandThisTurn" or "I:NextSkillCostsZero"
-            or "I:DoubleAttackDamageNextTurn" or "I:DoubleBlockThisTurn" or "I:PreventDrawThisTurn"
-            or "A:ruleShivsHitAll" or "A:rulePlayedSkillsGainSly" or "R:ReflectBlockedDamageThisTurn"
-            or "R:KingsSwordDoubleDamageThisTurn" or "R:KingsSwordHitsAllEnemies" or "D:NextPowerCostsZero" or "A:ProxyAtomic_ForbiddenGrimoire"
-            or "I:ProxyAtomic_SignalBoost") value = 1;
-        else
-        {
-            string slot = op.Template == "N:NextTurnBlock" ? "block" : op.Template == "N:NextTurnDraw" ? "draw"
-                : op.Template is "N:NextTurnEnergy" or "NCR:NextTurnEnergy" or "D:NextTurnEnergy"
-                    && spec.Values.Any(v => v.Id == "energy") ? "energy" : "amount";
-            var primary = spec.Values.FirstOrDefault(v => v.Id == slot);
-            if (primary is not { Source: "fixed" } || (long)primary.BaseValue + primary.Offset is < 0 or > short.MaxValue)
-                return false;
-            value = primary.BaseValue + primary.Offset;
-            if (op.Template.StartsWith("A:ProxyAtomic_", StringComparison.Ordinal) || op.Template is "A:VoidFormFirstCardsFree" or "I:ProxyAtomic_ForegoneConclusion")
-                value = Math.Max(1, value);
-            if (op.Template is "D:LoseFocus" or "N:LoseDex" or "NCR:LoseStrength" or "NCR:TargetLoseStrength" or "R:EnemiesLoseStrength"
-                || spec.Opcode == "apply_power" && spec.Variant is "focus_loss" or "strength_loss" or "dexterity_loss") value = -value;
-        }
-        var id = ensurePower == null ? (ushort)power : ensurePower(power);
-        if (id == 0 || id > short.MaxValue) return false;
-        var kind = spec.Target switch
-        {
-            "selected_enemy" => HotCardOpKind.ApplyPowerTarget,
-            _ when op.Template == "R:EnemiesLoseStrength" => HotCardOpKind.ApplyPowerAllEnemies,
-            "all_enemies" => HotCardOpKind.ApplyPowerAllEnemies,
-            _ => HotCardOpKind.ApplyPowerSelf
-        };
-        amount = (short)value;
-        effect = new(kind, HotCardOpFlags.UseCardMagic, (short)id);
-        return true;
     }
 
-    // AA dispatches these elementary powers by RuntimeSpec, including generated projections
-    // of the same action inside a condition or delayed trigger.
-    private static HotPowerId StructuredPower(OperationRuntimeSpec spec)
+    private static ChaosDirectStep? BindPower(HotCardOpKind instruction, HotPowerId power, DirectValue value,
+        Func<HotPowerId, ushort>? ensurePower, string variant = "", bool gateOnly = false)
     {
-        if (spec.Opcode != "apply_power") return HotPowerId.None;
-        if (spec.Target == "self")
-            return ChaosOperationExecutor.StructuredSelfPowerRoute(spec) switch
-            {
-                "dexterity_gain" or "dexterity_loss" => HotPowerId.DexterityPower,
-                "dexterity_gain_this_turn" => HotPowerId.AnticipatePower,
-                "doom" => HotPowerId.DoomPower,
-                "focus_loss" => HotPowerId.FocusPower,
-                "intangible" => HotPowerId.IntangiblePower,
-                "plating" => HotPowerId.PlatingPower,
-                "strength" or "strength_loss" => HotPowerId.StrengthPower,
-                "strength_this_turn" => HotPowerId.SetupStrikePower,
-                "strength_loss_this_turn" => HotPowerId.ManglePower,
-                "thorns" => HotPowerId.ThornsPower,
-                "vigor" => HotPowerId.VigorPower,
-                _ => HotPowerId.None
-            };
-        if (spec.Target is not ("selected_enemy" or "all_enemies")) return HotPowerId.None;
-        return spec.Variant switch
-        {
-            "vulnerable" => HotPowerId.VulnerablePower,
-            "weak" => HotPowerId.WeakPower,
-            "strength_gain" or "strength_loss" => HotPowerId.StrengthPower,
-            "strength_loss_this_turn" => HotPowerId.ManglePower,
-            _ => HotPowerId.None
-        };
+        ushort id = ensurePower?.Invoke(power) ?? (ushort)power;
+        return id == 0 || id > short.MaxValue ? null : new(DirectKind.Power, value, Target: PowerTarget(instruction),
+            Variant: variant, Native: new(instruction, HotCardOpFlags.UseCardMagic, (short)id), GateOnly: gateOnly);
     }
 }
