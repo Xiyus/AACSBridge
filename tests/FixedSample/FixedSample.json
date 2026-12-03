@@ -1,0 +1,12 @@
+{
+  "id": "FixedSample",
+  "name": "AACS fixed card sample",
+  "author": "AACSBridge",
+  "description": "Exercises seeded AutoAnthony cards in an isolated test profile.",
+  "version": "1.0.0",
+  "min_game_version": "0.114.0",
+  "has_dll": true,
+  "has_pck": false,
+  "affects_gameplay": true,
+  "dependencies": [{ "id": "AutoAnthonyCombatSolverBridge" }]
+}

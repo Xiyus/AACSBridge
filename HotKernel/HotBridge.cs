@@ -19,6 +19,7 @@ public static class HotBridge
                 throw new NotSupportedException("AutoAnthony RuntimeSpec 需要 schema 1。");
             HotPatchScope.Run(harmony, () =>
             {
+                ChaosEvokeText.Install(harmony);
                 ChaosHotImport.Install(harmony);
                 BackendGate.Install(harmony, ChaosHotImport.CanImport);
             });

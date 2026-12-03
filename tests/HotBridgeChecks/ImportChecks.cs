@@ -52,7 +52,7 @@ internal static class ImportChecks
             check(second.Cards[secondId].Entry == def.Entry && first.EffectOps.Single().Op == HotCardOpKind.GainEnergy
                 && second.EffectOps.Single().Op == HotCardOpKind.GainStars && !ReferenceEquals(def, second.Cards[secondId]),
                 "consecutive runs can change the program for the exact same generated slot");
-            var excluded = Card("N:RandomD", "SLOT_B");
+            var excluded = Card("I:AddCardReward", "SLOT_B");
             ushort opaque = ChaosHotImport.GetCanonical(first, excluded);
             check(ChaosHotImport.CanImport(excluded) && !HotRootBuilder.BuildCoverageManifest(first).SupportedCardDefs[opaque],
                 "a verified OnPlay-only unsupported card is admitted as an opaque card");
@@ -82,20 +82,54 @@ internal static class ImportChecks
             var bundle = new HotRootBundle(rules, state, null);
             AccessTools.DeclaredMethod(typeof(ChaosHotImport), "FreezePools").Invoke(null, [bundle]);
             var guarded = AccessTools.DeclaredMethod(typeof(ChaosHotImport), "GuardPool").MakeGenericMethod(typeof(ushort[]));
-            check(Interrupted(() => guarded.Invoke(null, [rules.CombatCharacterSkillPool]))
+            check(ReferenceEquals(guarded.Invoke(null, [rules.CombatCharacterSkillPool]), rules.CombatCharacterSkillPool)
                 && rules.CombatCharacterSkillPool.SequenceEqual(new ushort[] { id, opaque }),
-                "an unresolved generated option stops before consuming RNG while preserving exact pool order");
+                "a safe-to-hold option retains its exact place in generation pools; forced plays still stop");
+            var unknown = Card("N:E", "SLOT_C", unknown: true);
+            var unsafeId = ChaosHotImport.GetCanonical(first, unknown);
+            Set(rules, nameof(HotRules.Cards), first.Cards.ToArray());
+            Set(rules, nameof(HotRules.CombatCharacterSkillPool), new ushort[] { id, unsafeId });
+            AccessTools.DeclaredMethod(typeof(ChaosHotImport), "FreezePools").Invoke(null, [bundle]);
+            check(Interrupted(() => guarded.Invoke(null, [rules.CombatCharacterSkillPool]), "SLOT_C"),
+                "vanilla pool consumers keep their whole-pool guard for an unknown held effect");
+            CheckMixedRandomPool(check, rules, branch, id, unsafeId);
+            var partial = Card("N:E", "SLOT_PARTIAL", partialUpgrade: true);
+            ushort partialId = ChaosHotImport.GetCanonical(first, partial);
+            bool buildsBase = ChaosHotCompiler.TryCompile(partial, false, out _, out var baseReason);
+            bool buildsPlus = ChaosHotCompiler.TryCompile(partial, true, out _, out var plusReason);
+            bool held = ChaosHotCompiler.IsManualOnly(partial);
+            check(buildsBase && !buildsPlus && held, $"only the base can execute ({baseReason}/{plusReason}, held={held})");
+            Set(rules, nameof(HotRules.Cards), first.Cards.ToArray());
+            Set(rules, nameof(HotRules.EffectOps), first.EffectOps.ToArray());
+            var regular = state;
+            regular.HandCount = 2;
+            regular.Cards[0].CardDefId = partialId;
+            regular.Cards[1].CardDefId = opaque;
+            bool Offered(in CombatHotState s)
+            {
+                int n = HotCombatEngine.EnumerateLegalActions(in s, null, rules, actions);
+                return actions.Take(n).Any(a => a.Kind == HotActionKind.PlayCard && a.SlotOrHandIdx == 0);
+            }
+            bool offeredBase = Offered(in regular);
+            regular.Cards[0].UpgradeLevel = 1;
+            bool offeredPlus = Offered(in regular);
+            check(offeredBase && !offeredPlus, $"an opaque upgrade only suppresses the upgraded card in hand (base={offeredBase}, plus={offeredPlus})");
+            regular.HandCount = 0;
+            regular.PlayCount = 1;
+            check(Interrupted(() => HotCombatEngine.ExecuteCardEffects(ref regular, ref cold, rules, new HotExecScratch(), 0, -1), "SLOT_PARTIAL"),
+                "autoplay guards the same opaque upgrade even though its base form is playable");
             var edited = Card("N:E", "SLOT_A");
             AccessTools.Field(typeof(ChaosCardModel), "_tinkeredDefinition").SetValue(edited, edited.Generated);
             bool rejected = false;
             try { ChaosHotImport.CanImport(edited); }
             catch (IncompatibleGameplayModException) { rejected = true; }
             check(rejected && first.Cards[id].Entry == "SLOT_A", "a different instance definition cannot borrow the canonical program");
+            CheckGrowthKeys(check);
         }
         finally { HotPatchScope.Run(harmony, () => harmony.UnpatchAll(harmony.Id)); }
     }
 
-    private static ChaosCard000 Card(string template, string entry)
+    private static ChaosCard000 Card(string template, string entry, bool unknown = false, bool partialUpgrade = false)
     {
         var atom = Enum.GetValues<GeneratedCharacter>().SelectMany(c => CharacterComponentCatalogs.Get(c).Atoms)
             .First(a => a.Template == template);
@@ -103,6 +137,16 @@ internal static class ImportChecks
             RequiresSingleTarget: atom.RequiresSingleTarget, RuntimeSpec: OperationRuntimeSpecCompiler.GetOrCompile(atom),
             LocalizedText: atom.LocalizedText);
         var generated = new GeneratedCard(1, GeneratedCardType.Skill, TargetMode.Other, GeneratedRarity.Common, "", [], [op]);
+        if (unknown) generated = generated with { Operations = [op with {
+            RuntimeSpec = op.RuntimeSpec! with { Flags = [..op.RuntimeSpec!.Flags, "unknown_listener"] } }] };
+        if (partialUpgrade) generated = generated with {
+            // An external repeat without an operation has no passive effect to project.
+            Upgrade = new(1, [new(CardUpgradeKind.RepeatOperation, Delta: 1)], "", [], "") };
+        return Card(generated, entry);
+    }
+
+    private static ChaosCard000 Card(GeneratedCard generated, string entry)
+    {
         var card = (ChaosCard000)RuntimeHelpers.GetUninitializedObject(typeof(ChaosCard000));
         Definitions.Add(card, new(0, generated, "", "", "", "", ""));
         var idField = AccessTools.Field(typeof(AbstractModel), "<Id>k__BackingField");
@@ -121,7 +165,37 @@ internal static class ImportChecks
         Set(__result, nameof(Template.UpgradedHits), (byte)1);
         Set(__result, nameof(Template.CanBeGeneratedInCombat), true);
         Set(__result, nameof(Template.MaxUpgradeLevel), 1);
+        if (sample.Id.Entry == "GROWTH_KEY_TEST")
+        {
+            Set(__result, nameof(Template.OrderedVarNames), new[] { "Damage0" });
+            Set(__result, nameof(Template.BaseVarValues), new[] { 6m });
+            Set(__result, nameof(Template.UpgradedVarValues), new[] { 7m });
+            Set(__result, nameof(Template.Var0Index), (byte)0);
+        }
         return false;
+    }
+
+    private static void CheckGrowthKeys(Action<bool, string> check)
+    {
+        var generator = new RandomCardGenerator(GeneratedCharacter.Ironclad, 614);
+        var live = Card(Enumerable.Range(0, 39).Select(_ => generator.Generate()).ToArray()[38], "GROWTH_KEY_TEST");
+        var context = new Context();
+        ushort id = ChaosHotImport.GetCanonical(context, live);
+        var rules = ChoiceChecks.Rules();
+        Set(rules, nameof(HotRules.Cards), context.Cards.ToArray());
+        var hot = new HotCard { CardUid = 11, CardDefId = id, UpgradeLevel = 1, BaseStarCost = -1 };
+        string original = HotContinuationStamp.FormatChoiceCardKey(in hot, null, rules);
+        string liveKey = original;
+        hot.Var0Delta = 6;
+        AccessTools.Field(typeof(ChaosCardModel), "_extraDamage").SetValue(live, 6);
+        ChaosInstanceGrowth.StampLive(live, ref liveKey);
+        string grown = HotContinuationStamp.FormatChoiceCardKey(in hot, null, rules);
+        check(grown == liveKey && grown != original && grown.Contains("|vars=Damage0=7|") && grown.EndsWith("|aaGrowth=6,0"),
+            "Ironclad 38+ keeps its printed damage and its private six-point gain distinct in hot and live card keys");
+        hot.Var0Delta = 0;
+        hot.Var1Delta = 6;
+        check(HotContinuationStamp.FormatChoiceCardKey(in hot, null, rules).EndsWith("|aaGrowth=0,6"),
+            "a private Block gain has its own identity and does not collide with the same Damage gain");
     }
     private static bool DefinitionFixture(ChaosCardModel __instance, ref ChaosCardDefinition __result)
     {
@@ -135,12 +209,42 @@ internal static class ImportChecks
         __result = TestPool;
         return false;
     }
+    private static void CheckMixedRandomPool(Action<bool, string> check, HotRules rules, CombatHotState state, ushort known, ushort unknown)
+    {
+        state.HandCount = 0;
+        state.PlayCount = 1;
+        state.EnemyCount = state.RosterCount = 1;
+        state.Enemies[0].Vital = new() { Flags = HotCreatureFlags.Alive | HotCreatureFlags.ActiveInRoster, CurrentHp = 20, MaxHp = 20 };
+        state.Cards[0].CardDefId = known;
+        state.NextCardUid = 12;
+        const int stream = (int)HotRngStream.CombatCardGeneration;
+        var rng = HotRng.CreateFromSeed(614);
+        state.Rng[stream] = rng;
+        int roll = HotRng.NextInt(ref rng, 2);
+        var pool = new ushort[2];
+        pool[roll] = known;
+        pool[1 - roll] = unknown;
+        Set(rules, nameof(HotRules.CombatCharacterAttackPool), pool);
+        AccessTools.DeclaredMethod(typeof(ChaosHotImport), "FreezePools").Invoke(null, [new HotRootBundle(rules, state, null)]);
+        var step = new ChaosChoiceStep(ChaosChoiceEffect.Generate, Random: new(ChaosRandomPool.Attack, false));
+        var branch = state;
+        HotColdSidecar? cold = null;
+        ChaosRandomGeneration.Generate(step, ref branch, ref cold, rules, new HotExecScratch(), 0);
+        check(branch.HandCount == 1 && branch.Cards[0].CardDefId == known && branch.Rng[stream].Counter == rng.Counter,
+            "an opaque unrolled option preserves the real pool, roll and generated card");
+        Array.Reverse(pool);
+        branch = state;
+        check(Interrupted(() => ChaosRandomGeneration.Generate(step, ref branch, ref cold, rules, new HotExecScratch(), 0), "SLOT_C")
+            && branch.HandCount == 0 && state.Rng[stream].Counter == 0,
+            "an actually rolled opaque passive ends only that generation branch before adding the card");
+    }
+
     private static void Set(object target, string property, object value)
         => AccessTools.Property(target.GetType(), property).SetValue(target, value);
-    private static bool Interrupted(Action action)
+    private static bool Interrupted(Action action, string slot = "SLOT_B")
     {
         try { action(); }
-        catch (Exception e) when (e.GetBaseException() is HotCapacityExceededException reason && reason.Message.Contains("SLOT_B")) { return true; }
+        catch (Exception e) when (e.GetBaseException() is HotCapacityExceededException reason && reason.Message.Contains(slot)) { return true; }
         return false;
     }
 }

@@ -73,13 +73,22 @@ internal static class BackendGate
 
     private static bool CheckModelPrefix(AbstractModel? __0, string __1)
     {
-        if (!_managedValidation || __1 != "card" || __0 is not ChaosCardModel card || _canImport is null)
-            return true;
+        if (!_managedValidation || _canImport is null) return true;
 
         // Compilation may inspect mod code. Any nested call to the stock validator must
         // retain its normal semantics, including on the same thread.
         _managedValidation = false;
-        try { return !_canImport(card); }
+        try
+        {
+            return (__1, __0) switch
+            {
+                ("card", ChaosCardModel card) => !_canImport(card),
+                ("card", AncientFuel) => false,
+                ("power", ChaosCompositePower power) => !ChaosTurnRules.CanImport(power),
+                ("power", PowerModel power) when ChaosAuxPowers.CanImport(power) => false,
+                _ => true
+            };
+        }
         finally { _managedValidation = true; }
     }
 

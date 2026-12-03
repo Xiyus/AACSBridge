@@ -1,3 +1,5 @@
 # Normalize EOL for all files that Git considers text files.
 * text=auto eol=lf
 *.br binary
+# The kernel embeds these reviewed tables verbatim.
+HotKernel/Effect*.tsv -text whitespace=trailing-space,space-before-tab,cr-at-eol

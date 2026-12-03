@@ -60,14 +60,16 @@ internal static class BehaviorContract
         _ => $"{member.DeclaringType}::{member}"
     };
 
-    internal static string Fingerprint(MethodBase method)
+    internal static string Fingerprint(MethodBase method, Func<string, string>? normalizeMetadata = null,
+        Action<MethodBase>? visitReference = null, Action<FieldInfo>? visitField = null)
     {
         var body = method.GetMethodBody();
         var text = new StringBuilder().Append(method.Attributes).Append('|').Append(method.CallingConvention);
         if (body is not null)
         {
             text.Append('|').Append(body.InitLocals).Append('|').Append(body.MaxStackSize);
-            foreach (var local in body.LocalVariables) text.Append('|').Append(local.LocalType).Append(':').Append(local.IsPinned);
+            foreach (var local in body.LocalVariables)
+                text.Append('|').Append(normalizeMetadata?.Invoke(local.LocalType.ToString()) ?? local.LocalType.ToString()).Append(':').Append(local.IsPinned);
             var il = body.GetILAsByteArray()!;
             var typeArgs = method.DeclaringType?.GetGenericArguments();
             var methodArgs = method.IsGenericMethod ? method.GetGenericArguments() : null;
@@ -87,7 +89,14 @@ internal static class BehaviorContract
                     _ => 4
                 };
                 if (op.OperandType is OperandType.InlineField or OperandType.InlineMethod or OperandType.InlineTok or OperandType.InlineType)
-                    text.Append(Identity(method.Module.ResolveMember(BitConverter.ToInt32(il, p), typeArgs, methodArgs)!));
+                {
+                    var member = method.Module.ResolveMember(BitConverter.ToInt32(il, p), typeArgs, methodArgs)!;
+                    if (member is FieldInfo field && field.Module == method.Module) visitField?.Invoke(field);
+                    var identity = Identity(member);
+                    text.Append(normalizeMetadata?.Invoke(identity) ?? identity);
+                    if (member is MethodBase target && target.Module == method.Module)
+                        visitReference?.Invoke(target);
+                }
                 else if (op.OperandType == OperandType.InlineString)
                     text.Append(JsonSerializer.Serialize(method.Module.ResolveString(BitConverter.ToInt32(il, p))));
                 else if (op.OperandType == OperandType.InlineSig)
