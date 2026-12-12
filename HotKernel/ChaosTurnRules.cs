@@ -1,9 +1,5 @@
 using System.Runtime.CompilerServices;
 using System.Text;
-using AutoAnthony;
-using ChaosCardGenerator;
-using CombatSolver.HotKernel;
-using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.Models;
 using Context = CombatSolver.HotKernel.HotRootBuilder.BuilderContext;
@@ -13,11 +9,15 @@ namespace AutoAnthonyCombatSolverBridge.HotKernel;
 internal sealed record ChaosTurnProgram(HotHookMask Hook, bool Once, string Event = "", int Root = -1,
     HotCombatSide? ExpiresAfter = null, bool DrawsCapturedX = false, int Threshold = 1,
     ChaosHotProgram? Payoff = null, bool NeedsEnemy = false, HotCustomCardId Derivative = default, HotOrbId Orb = default,
-    ChaosTurnProgram[]? Additional = null, ChaosCombatRule[]? Rules = null, bool UsesSourceCard = false, ChaosTurnProgram[]? Piles = null,
+    ChaosTurnProgram[]? BySource = null, ChaosCombatRule[]? Rules = null, bool UsesSourceCard = false, ChaosTurnProgram[]? Piles = null,
     bool CapturesStarX = false, int[]? OriginalIndices = null, IReadOnlyDictionary<int,ChaosTurnProgram>? Nested = null, bool Permanent = true,
     GeneratedCard? Definition = null)
 {
-    internal HotHookMask Listeners => LocalListeners | (Additional?.Aggregate(HotHookMask.None, (v,n) => v | n.LocalListeners) ?? 0)
+    // Only composites need a second traversal order. Capture and replay still use source order.
+    internal ChaosTurnProgram[]? ByPhase { get; init; }
+    internal bool CapturesTarget { get; init; } = NeedsEnemy;
+    internal bool ReplaysX => Root >= 0 && Rules?.Any(r => r.ReplayUsesX) == true;
+    internal HotHookMask Listeners => (BySource?.Aggregate(HotHookMask.None, (v,n) => v | n.LocalListeners) ?? LocalListeners)
         | ChaosCombatRules.Listeners(Rules) | (Root >= 0 ? HotHookMask.BeforeTurnEnd | HotHookMask.BeforeSideTurnStart : 0);
     private HotHookMask LocalListeners => (Hook == HotHookMask.AfterPlayerTurnStartEarly ? HotHookMask.AfterSideTurnStart : Hook)
         | (ExpiresAfter.HasValue ? HotHookMask.AfterTurnEnd : 0)
@@ -26,16 +26,17 @@ internal sealed record ChaosTurnProgram(HotHookMask Hook, bool Once, string Even
         | (Event is "cards_played_this_turn_threshold" or "first_status_drawn_each_turn" or "first_attack_or_skill_each_turn"
             or "first_zero_cost_attack_played_each_turn" or "first_arrow_dislodged_each_turn" or "all_melodies_gained"
             ? HotHookMask.BeforeSideTurnStart : 0);
-    internal IEnumerable<ChaosTurnProgram> Nodes()
-    {
-        if (Root >= 0) yield return this;
-        if (Additional != null) foreach (var node in Additional) yield return node;
-    }
+    internal bool AnyNode(Func<ChaosTurnProgram,bool> match) =>
+        BySource?.Any(match) ?? (Root >= 0 && match(this));
 }
 
 
 internal static partial class ChaosTurnRules
 {
+    private static ReadOnlySpan<ChaosTurnProgram> Nodes(in ChaosTurnProgram turn, bool byPhase = false) =>
+        (byPhase ? turn.ByPhase : turn.BySource) is { } list ? list :
+        turn.Root < 0 ? [] : new ReadOnlySpan<ChaosTurnProgram>(in turn);
+
     private sealed record Forms(ushort PowerId, ChaosTurnProgram? Base, ChaosTurnProgram? Plus, Dictionary<int,ushort> NestedIds,
         CaptureSlot[] Slots)
     {
@@ -96,24 +97,17 @@ internal static partial class ChaosTurnRules
     {
         InstallSignals(harmony);
         InstallTurnPhases(harmony);
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotCombatEngine), "DispatchSinglePowerHook"),
-            prefix: new HarmonyMethod(typeof(ChaosTurnRules), nameof(Fire)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotRootBuilder), "BuildLivePower"),
-            prefix: new HarmonyMethod(typeof(ChaosTurnRules), nameof(ImportLivePower)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotRootBuilder), "BuildCard"),
-            postfix: new HarmonyMethod(typeof(ChaosTurnRules), nameof(ImportCardSnapshot)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotContinuationStamp), "AppendPowersForOwner"),
-            postfix: new HarmonyMethod(typeof(ChaosTurnRules), nameof(StampSources)));
+        var patches = new HotPatchScope.Patches(harmony, typeof(ChaosTurnRules));
+        patches.Add(typeof(HotCombatEngine), "DispatchSinglePowerHook", prefix: nameof(Fire));
+        patches.Add(typeof(HotRootBuilder), "BuildLivePower", prefix: nameof(ImportLivePower));
+        patches.Add(typeof(HotRootBuilder), "BuildCard", postfix: nameof(ImportCardSnapshot));
+        patches.Add(typeof(HotContinuationStamp), "AppendPowersForOwner", postfix: nameof(StampSources));
         foreach (var method in new[] { nameof(HotCombatEngine.Step), nameof(HotCombatEngine.StepStartPlayerTurn),
             nameof(HotCombatEngine.StepEndTurnBeforePlayerStart) })
-            harmony.Patch(AccessTools.DeclaredMethod(typeof(HotCombatEngine), method),
-                prefix: new HarmonyMethod(typeof(ChaosTurnRules), nameof(ResetLimit)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotCombatEngine), nameof(HotCombatEngine.DispatchHooks)),
-            prefix: new HarmonyMethod(typeof(ChaosTurnRules), nameof(PhaseBoundary)),
-            finalizer: new HarmonyMethod(typeof(ChaosTurnRules), nameof(RestoreOrdinals)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotMonsters), nameof(HotMonsters.ExecuteMonsterMove)),
-            prefix: new HarmonyMethod(typeof(ChaosTurnRules), nameof(ResetLimit)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotRegentNecro), nameof(HotRegentNecro.TriggerExhaustedBombardments)),
-            postfix: new HarmonyMethod(typeof(ChaosTurnRules), nameof(AutoPrePlay)));
+            patches.Add(typeof(HotCombatEngine), method, prefix: nameof(ResetLimit));
+        patches.Add(typeof(HotCombatEngine), nameof(HotCombatEngine.DispatchHooks),
+            prefix: nameof(PhaseBoundary), finalizer: nameof(RestoreOrdinals));
+        patches.Add(typeof(HotMonsters), nameof(HotMonsters.ExecuteMonsterMove), prefix: nameof(ResetLimit));
+        patches.Add(typeof(HotRegentNecro), nameof(HotRegentNecro.TriggerExhaustedBombardments), postfix: nameof(AutoPrePlay));
     }
 }

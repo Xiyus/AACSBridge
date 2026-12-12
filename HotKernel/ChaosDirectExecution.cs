@@ -1,4 +1,3 @@
-using CombatSolver.HotKernel;
 using MegaCrit.Sts2.Core.ValueProps;
 using MegaCrit.Sts2.Core.Entities.Cards;
 
@@ -9,8 +8,12 @@ internal static partial class ChaosDirect
     internal static void Execute(ref CombatHotState s, ref HotColdSidecar? cold, HotRules rules, HotExecScratch scratch,
         int playOffsetInPlay, int targetEnemySlot, int energySpent, ChaosHotProgram program)
     {
-        var source = s.Cards[s.PlayStart + playOffsetInPlay];
-        try { Run(ref s, ref cold, rules, scratch, source, s.PlayStart + playOffsetInPlay, targetEnemySlot, energySpent, program, false, true, 0, 0); }
+        int index = s.PlayStart + playOffsetInPlay;
+        try
+        {
+            var payment = ChaosTurnRules.CapturePilePayment(rules, ref s.Cards[index], energySpent, scratch.LastStarsSpent);
+            Run(ref s, ref cold, rules, scratch, s.Cards[index], index, targetEnemySlot, energySpent, program, payment, false, true, 0, 0);
+        }
         catch (OverflowException) { throw new HotCapacityExceededException("AA effect exceeded the solver's numeric range"); }
     }
 
@@ -27,15 +30,16 @@ internal static partial class ChaosDirect
             source.CardPrivate = s.Cards[index].CardPrivate;
             source.Flags |= s.Cards[index].Flags & HotCardFlags.FetchPlayedThisTurn;
         }
-        try { Run(ref s, ref cold, rules, scratch, source, index, target, 0, program, true, powered && index >= 0, eventAmount, eventCardUid,
-            powerIdentity, originalIndices, capturedStarX); }
+        var payment = (Math.Max(0, (int)source.CapturedEnergy), Math.Max(0, capturedStarX ?? 0));
+        try { Run(ref s, ref cold, rules, scratch, source, index, target, 0, program, payment, true, powered && index >= 0,
+            eventAmount, eventCardUid, powerIdentity, originalIndices); }
         catch (OverflowException) { throw new HotCapacityExceededException("AA triggered effect exceeded the solver's numeric range"); }
     }
 
     private static void Run(ref CombatHotState s, ref HotColdSidecar? cold, HotRules rules, HotExecScratch scratch,
         HotCard card, int cardIndex, int targetEnemySlot, int energySpent, ChaosHotProgram program,
-        bool triggered, bool powered, int eventAmount, ushort eventCardUid, int powerIdentity = 0, int[]? originalIndices = null,
-        int? capturedStarX = null)
+        (int Energy, int Stars) payment, bool triggered, bool powered, int eventAmount, ushort eventCardUid,
+        int powerIdentity = 0, int[]? originalIndices = null)
     {
         var def = rules.Cards[card.CardDefId];
         if (program.Direct is not { } plan)
@@ -46,33 +50,19 @@ internal static partial class ChaosDirect
             return;
         }
         originalIndices ??= plan.OriginalIndices;
-        int energyX = (card.Flags & HotCardFlags.CostsX) != 0
-            ? HotCombatEngine.ResolveCoreEnergyX(rules, energySpent > 0 ? checked((short)energySpent) : card.CapturedEnergy) : 0;
-        int starX = (card.Flags & HotCardFlags.HasStarCostX) != 0
-            ? HotCombatEngine.ResolveCoreStarX(rules, scratch.LastStarsSpent) : 0;
-        if (triggered)
-        {
-            energyX = Math.Max(0, (int)card.CapturedEnergy);
-            starX = Math.Max(0, capturedStarX ?? 0);
-        }
-        int rawEnergyX = energyX, rawStarX = starX;
-        if (!triggered && (uint)cardIndex < s.TotalCardCount && (card.Flags & (HotCardFlags.CostsX | HotCardFlags.HasStarCostX)) != 0)
-        {
-            ChaosInstanceGrowth.SetPayment(def,ref s.Cards[cardIndex],rawEnergyX,rawStarX);
-            card.CardPrivate = s.Cards[cardIndex].CardPrivate;
-        }
+        var (energyX, starX) = payment;
         if (plan.DoubleXThreshold > 0)
         {
             if (energyX >= plan.DoubleXThreshold) energyX = checked(energyX * 2);
             if (starX >= plan.DoubleXThreshold) starX = checked(starX * 2);
         }
-        bool wasImpaled = !triggered && targetEnemySlot >= 0 && HotFoolTarot.IsEnemyImpaledAny(in s, rules, targetEnemySlot);
+        bool wasImpaled = !triggered && plan.ReadImpaled && targetEnemySlot >= 0 && HotFoolTarot.IsEnemyImpaledAny(in s, rules, targetEnemySlot);
         int priorHits = (uint)targetEnemySlot < s.EnemyCount ? s.Enemies[targetEnemySlot].PoweredHitsFromPlayer : 0;
         Span<bool> conditions = stackalloc bool[plan.Steps.Length];
         conditions.Clear();
         bool endTurn = false, attackKilled = false, shotArrow = false;
         int repeatIndex = -1, repeatEnd = -1, remaining = 0, lastDamage = 0;
-        int stretchStart = triggered ? 0 : HotCombatEngine.GetPowerAmountById(in s, rules, 0, HotPowerId.StretchPower);
+        int stretchStart = triggered || !plan.ReadStretch ? 0 : HotCombatEngine.GetPowerAmountById(in s, rules, 0, HotPowerId.StretchPower);
         Span<HotPower> debuffs = stackalloc HotPower[plan.CopiesDebuffs ? s.PowerCount : 0];
         if (plan.CopiesDebuffs) debuffs = debuffs[..CaptureDebuffs(in s, rules, targetEnemySlot, debuffs)];
         var resolved = new ChaosResolutionCards { MaterializedSource = powerIdentity > 0 };
@@ -162,7 +152,7 @@ internal static partial class ChaosDirect
             switch (op.Kind)
             {
                 case DirectKind.ArmTrigger:
-                    ChaosTurnRules.ArmNested(ref s,ref cold,rules,scratch,in card,op.Anchor,target,powerIdentity,rawEnergyX,rawStarX);
+                    ChaosTurnRules.ArmNested(ref s, ref cold, rules, scratch, in card, op.Anchor, target, powerIdentity, payment);
                     break;
                 case DirectKind.Proxy:
                     ChaosProxyEffects.Execute(op, ref s, ref cold, rules, scratch);
@@ -252,8 +242,8 @@ internal static partial class ChaosDirect
                     else if (op.Variant != "last_damage")
                     {
                         amount = checked(amount + ChaosInstanceGrowth.Block(def,in card));
-                        foreach (var modifier in plan.Steps)
-                            if (modifier.Kind == DirectKind.Modifier && modifier.Variant == "strength_scaled")
+                        foreach (var modifier in plan.Modifiers)
+                            if (modifier.Variant == "strength_scaled")
                             {
                                 int repeats = modifier.Dependency < 0 ? 1 : DependencyCount(in s, rules, in countedCard,
                                     plan.Steps[modifier.Dependency], target,
@@ -545,10 +535,9 @@ internal static partial class ChaosDirect
     {
         int extraHits = 0;
         int? dynamicHits = null;
-        foreach (var m in plan.Steps)
+        foreach (var m in plan.Modifiers)
         {
-            if (m.Kind != DirectKind.Modifier ||
-                m.Parent >= 0 && plan.Steps[m.Parent].Kind == DirectKind.Condition &&
+            if (m.Parent >= 0 && plan.Steps[m.Parent].Kind == DirectKind.Condition &&
                     !Condition(in s, rules, plan.Steps[m.Parent], target, wasImpaled, attackKilled, drewSkill, firstPlay, shotArrow)) continue;
             int value = m.Amount.Resolve(energyX, starX);
             int multiplier = m.Dependency < 0 ? 1 : DependencyCount(in s, rules, in card, plan.Steps[m.Dependency], target, priorHits, energyX, starX);

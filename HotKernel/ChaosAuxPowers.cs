@@ -1,8 +1,4 @@
 using System.Runtime.CompilerServices;
-using AutoAnthony;
-using ChaosCardGenerator;
-using CombatSolver.HotKernel;
-using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.Models;
@@ -148,12 +144,10 @@ internal static class ChaosAuxPowers
 
     internal static void Install(Harmony harmony)
     {
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotRootBuilder), "BuildLivePower"),
-            prefix: new HarmonyMethod(typeof(ChaosAuxPowers), nameof(ImportLive)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotCombatEngine), "DispatchSinglePowerHook"),
-            prefix: new HarmonyMethod(typeof(ChaosAuxPowers), nameof(Fire)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotContinuationStamp), "AppendPowersForOwner"),
-            postfix: new HarmonyMethod(typeof(ChaosAuxPowers), nameof(StampMasks)));
+        var patches = new HotPatchScope.Patches(harmony, typeof(ChaosAuxPowers));
+        patches.Add(typeof(HotRootBuilder), "BuildLivePower", prefix: nameof(ImportLive));
+        patches.Add(typeof(HotCombatEngine), "DispatchSinglePowerHook", prefix: nameof(Fire));
+        patches.Add(typeof(HotContinuationStamp), "AppendPowersForOwner", postfix: nameof(StampMasks));
         ChaosCombatRules.Install(harmony);
     }
 

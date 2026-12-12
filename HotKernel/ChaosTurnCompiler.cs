@@ -1,7 +1,3 @@
-using AutoAnthony;
-using ChaosCardGenerator;
-using CombatSolver.HotKernel;
-
 namespace AutoAnthonyCombatSolverBridge.HotKernel;
 
 internal static partial class ChaosTurnRules
@@ -54,7 +50,8 @@ internal static partial class ChaosTurnRules
                 !ChaosDirect.TrySpecialX(card, op, upgraded, out _, out _, captured)) return false;
             int parent = op.Parameters.GetValueOrDefault("triggerIndex", -1);
             if (op.Parameters.ContainsKey("triggerIndex") && (parent < 0 || parent >= i)) return false;
-            bool root = IsTrigger(op) || ChaosOperationExecutor.RequiresCompositePower(op);
+            bool composite = ChaosOperationExecutor.RequiresCompositePower(op);
+            bool root = composite || op.RuntimeSpec?.Trigger is { } trigger && IsPileEvent(trigger.Kind);
             int previousOwner = parent < 0 ? -1 : owner[parent];
             owner[i] = root ? i : previousOwner;
             if (root)
@@ -63,7 +60,7 @@ internal static partial class ChaosTurnRules
                 activationParents[i] = previousOwner;
                 if (previousOwner >= 0)
                 {
-                    if (!ChaosOperationExecutor.RequiresCompositePower(op)) return false;
+                    if (!composite) return false;
                     groups[previousOwner].Add(i);
                 }
             }
@@ -195,7 +192,13 @@ internal static partial class ChaosTurnRules
                 if (later.Contains(rootRules[j].Root)) rootRules[j] = rootRules[j] with { Root=grant.Root };
             nodes.RemoveAll(n => later.Contains(n.Root));
         }
-        program = program with { Turns = main with { Additional = nodes.Count > 1 ? nodes.Skip(1).ToArray() : null,
+        // Capture once for the whole power. Individual payoffs keep their own targeting rules.
+        bool Captures(Func<ChaosTurnProgram,bool> test) => nodes.Any(test) || nested.Values.Any(test);
+        program = program with { Turns = main with {
+            DrawsCapturedX = Captures(n => n.DrawsCapturedX), CapturesStarX = Captures(n => n.CapturesStarX),
+            CapturesTarget = Captures(n => n.NeedsEnemy), UsesSourceCard = nested.Count > 0 || nodes.Any(n => n.UsesSourceCard),
+            BySource = nodes.Count > 1 ? nodes.ToArray() : null,
+            ByPhase = nodes.Count > 1 ? nodes.OrderBy(n => PhaseOrder(n.Event)).ToArray() : null,
             Rules = rootRules.Count == 0 ? null : rootRules.ToArray(), Piles = piles.Count == 0 ? null : piles.ToArray(),
             Nested = nested.Count == 0 ? null : nested, Definition=card, Permanent=card.Type==GeneratedCardType.Power ||
                 ops.Any(op => op.Template is "CL:AfterTurns" or "CL:DieOnUnblockedAttack") } };

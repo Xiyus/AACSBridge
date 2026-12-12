@@ -1,13 +1,10 @@
-using CombatSolver.HotKernel;
-using HarmonyLib;
-
 namespace AutoAnthonyCombatSolverBridge.HotKernel;
 
 internal static partial class ChaosTurnRules
 {
     private static void InstallTurnPhases(Harmony harmony) =>
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotCombatEngine), nameof(HotCombatEngine.DispatchPlayerTurnStartHooks)),
-            transpiler: new(typeof(ChaosTurnRules), nameof(IncludeScheduledPlayerSetup)));
+        new HotPatchScope.Patches(harmony, typeof(ChaosTurnRules)).Add(
+            typeof(HotCombatEngine), nameof(HotCombatEngine.DispatchPlayerTurnStartHooks), transpiler: nameof(IncludeScheduledPlayerSetup));
 
     // The native regular PlayerTurnStart pass filters by its stock power enum. Admit our
     // indexed power definitions there so their selections run in normal power order,

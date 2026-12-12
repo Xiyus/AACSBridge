@@ -1,7 +1,5 @@
 using System.Reflection;
 using System.Reflection.Emit;
-using CombatSolver.HotKernel;
-using HarmonyLib;
 
 namespace AutoAnthonyCombatSolverBridge.HotKernel;
 
@@ -9,15 +7,12 @@ internal static partial class ChaosTurnRules
 {
     internal static void InstallSignals(Harmony harmony)
     {
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotCombatEngine), nameof(HotCombatEngine.EvokeOrb)),
-            transpiler:new HarmonyMethod(typeof(ChaosTurnRules),nameof(TrackGlassTargets)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotCombatEngine), nameof(HotCombatEngine.GainStars)),
-            postfix: new HarmonyMethod(typeof(ChaosTurnRules), nameof(StarsGained)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotFoolTarot), "ShootArrowRaw"),
-            postfix: new HarmonyMethod(typeof(ChaosTurnRules), nameof(ArrowShot)));
+        var patches = new HotPatchScope.Patches(harmony, typeof(ChaosTurnRules));
+        patches.Add(typeof(HotCombatEngine), nameof(HotCombatEngine.EvokeOrb), transpiler: nameof(TrackGlassTargets));
+        patches.Add(typeof(HotCombatEngine), nameof(HotCombatEngine.GainStars), postfix: nameof(StarsGained));
+        patches.Add(typeof(HotFoolTarot), "ShootArrowRaw", postfix: nameof(ArrowShot));
         foreach (string name in new[] { "ImpaleArrow", "DislodgeAllArrowsFromEnemy", "DislodgeFirstArrowFromPower" })
-            harmony.Patch(AccessTools.DeclaredMethod(typeof(HotFoolTarot), name),
-                transpiler: new HarmonyMethod(typeof(ChaosTurnRules), nameof(RouteArrowEvents)));
+            patches.Add(typeof(HotFoolTarot), name, transpiler: nameof(RouteArrowEvents));
     }
 
     // Glass returns the creatures targeted before its area hit, then AA visits those still alive.

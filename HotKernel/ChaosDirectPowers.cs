@@ -1,4 +1,3 @@
-using CombatSolver.HotKernel;
 using MegaCrit.Sts2.Core.Entities.Powers;
 
 namespace AutoAnthonyCombatSolverBridge.HotKernel;

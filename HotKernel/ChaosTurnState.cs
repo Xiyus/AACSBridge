@@ -1,7 +1,4 @@
 using System.Text;
-using AutoAnthony;
-using ChaosCardGenerator;
-using CombatSolver.HotKernel;
 using MegaCrit.Sts2.Core.Models;
 using Context = CombatSolver.HotKernel.HotRootBuilder.BuilderContext;
 
@@ -55,8 +52,11 @@ internal static partial class ChaosTurnRules
         var effects = forms.Program(plus, frame.Activation)!.Rules!;
         int x = frame.SpecialXOverride ?? (printed.HasStarCostX ? frame.StarX : frame.X);
         int effectiveX = ChaosCardModel.ChaosXValueMultiplier.Apply(printed, x);
-        return effects.Where(r => r.Kind == CombatRuleKind.ReplayFirst)
-            .Sum(r => Math.Max(1, checked(r.Amount + (r.ReplayUsesX ? effectiveX : 0))));
+        int count = 0;
+        foreach (var r in effects)
+            if (r.Kind == CombatRuleKind.ReplayFirst)
+                count = checked(count + Math.Max(1, r.Amount + (r.ReplayUsesX ? effectiveX : 0)));
+        return count;
     }
     internal static int Remaining(in HotPower p, HotRules rules, int root) => Value(Read(in p,Form(in p,rules)).Counters,root);
     internal static void SetRuleState(ref HotPower p, HotRules rules, int value)
@@ -97,16 +97,14 @@ internal static partial class ChaosTurnRules
         Save(ref power,forms,frame with { Growth=WithGrowth(frame.Growth,op,amount) });
     }
 
-    private static IEnumerable<ChaosTurnProgram> WithChildren(ChaosTurnProgram turn) =>
-        turn.Nodes().Concat(turn.Nested?.Values.SelectMany(n=>n.Nodes()) ?? []);
-
-    internal static void CapturePilePayment(HotRules rules, ref HotCard card, int energySpent, int starsSpent)
+    internal static (int Energy, int Stars) CapturePilePayment(HotRules rules, ref HotCard card, int energySpent, int starsSpent)
     {
-        if ((card.Flags & (HotCardFlags.CostsX | HotCardFlags.HasStarCostX)) == 0) return;
+        if ((card.Flags & (HotCardFlags.CostsX | HotCardFlags.HasStarCostX)) == 0) return default;
         int energy = (card.Flags & HotCardFlags.CostsX) == 0 ? 0 :
             HotCombatEngine.ResolveCoreEnergyX(rules, energySpent > 0 ? checked((short)energySpent) : card.CapturedEnergy);
         int stars = (card.Flags & HotCardFlags.HasStarCostX) == 0 ? 0 : HotCombatEngine.ResolveCoreStarX(rules,starsSpent);
         ChaosInstanceGrowth.SetPayment(rules.Cards[card.CardDefId],ref card,energy,stars);
+        return (energy, stars);
     }
 
     internal static void Arm(ref CombatHotState s, ref HotColdSidecar? cold, HotRules rules, HotExecScratch scratch,
@@ -123,27 +121,27 @@ internal static partial class ChaosTurnRules
         int snapshot=BindSnapshot(f,plus,CapturePrinted(f,plus,in current,rules),rules.GetPowerDefId);
         turn=f.Program(plus,-1,snapshot)!;
         var initial = new Frame(Rule:ChaosCombatRules.InitialState(turn.Rules),Snapshot:snapshot);
-        if (WithChildren(turn).Any(n => n.DrawsCapturedX))
+        if (turn.DrawsCapturedX)
         {
             if ((card.Flags & HotCardFlags.CostsX) == 0 || energySpent > short.MaxValue)
                 throw new HotCapacityExceededException($"Invalid scheduled AA X payment for {rules.Cards[id].Entry} (flags={card.Flags}, energySpent={energySpent})");
             int x = HotCombatEngine.ResolveCoreEnergyX(rules, energySpent > 0 ? (short)energySpent : card.CapturedEnergy);
             initial = initial with { X = checked((short)x) };
         }
-        if (WithChildren(turn).Any(n=>n.CapturesStarX))
+        if (turn.CapturesStarX)
             initial = initial with { StarX=HotCombatEngine.ResolveCoreStarX(rules,starsSpent ?? scratch.LastStarsSpent) };
-        if (WithChildren(turn).Any(n => n.NeedsEnemy) && (uint)targetEnemySlot < s.EnemyCount)
+        if (turn.CapturesTarget && (uint)targetEnemySlot < s.EnemyCount)
             initial = initial with { TargetId = checked((int)s.Enemies[targetEnemySlot].Vital.CombatId) };
         ArmInstance(ref s,ref cold,rules,scratch,in card,id,f,turn,initial,ignoreArming:true);
     }
 
     internal static void ArmNested(ref CombatHotState s, ref HotColdSidecar? cold, HotRules rules, HotExecScratch scratch,
-        in HotCard card,int activation,int target,int parentIdentity,int energyX,int starX)
+        in HotCard card, int activation, int target, int parentIdentity, (int Energy, int Stars) payment)
     {
         ushort id=rules.Cards[card.CardDefId].CanonicalDefId;
         var forms=Sources.GetValue(rules.Cards[id],_=>throw new HotCapacityExceededException("Missing AA nested source"));
         var turn=forms.Program(card.UpgradeLevel>0,activation) ?? throw new HotCapacityExceededException("Missing AA nested activation");
-        var initial=new Frame(X:checked((short)energyX),StarX:starX,Activation:activation,Rule:ChaosCombatRules.InitialState(turn.Rules));
+        var initial = new Frame(X: checked((short)payment.Energy), StarX: payment.Stars, Activation: activation, Rule: ChaosCombatRules.InitialState(turn.Rules));
         int parent=parentIdentity>0 ? Instance(in s,rules,parentIdentity) : -1;
         if(parent>=0)
         {
@@ -161,15 +159,15 @@ internal static partial class ChaosTurnRules
     private static void ArmInstance(ref CombatHotState s, ref HotColdSidecar? cold,HotRules rules,HotExecScratch scratch,in HotCard card,
         ushort id,Forms f,ChaosTurnProgram turn,Frame initial,bool ignoreArming)
     {
-        foreach (var node in turn.Nodes())
+        foreach (var node in Nodes(turn))
         {
             int v = node.Event switch {
                 "turns_elapsed" or "next_turns_start" or "next_attack" or "next_attacks_this_turn" => node.Threshold,
                 _ => 0
             };
-            initial = initial with { Counters = Set(initial.Counters,node.Root,v) };
+            if (v != 0) initial = initial with { Counters = Set(initial.Counters,node.Root,v) };
         }
-        if (HotFoolTarot.CountMelodies(in s) == 3 && turn.Nodes().Any(n => n.Event == "all_melodies_gained"))
+        if (HotFoolTarot.CountMelodies(in s) == 3 && turn.AnyNode(n => n.Event == "all_melodies_gained"))
             initial = initial with { PaidMelodies = HotFoolState.GetMelodyCompletionBit(s.Fool.MelodyResets) };
         ushort powerId=f.Id(initial.Activation);
         if (HotCombatEngine.ApplyPower(ref s, ref cold, rules, scratch, 0, 0, powerId, 1, isCardSource: true) == 0) return;
@@ -179,7 +177,7 @@ internal static partial class ChaosTurnRules
             if (power.PowerDefId != powerId || power.Aux0 != 0) continue;
             power.Aux0 = id;
             power.Aux1 = card.UpgradeLevel > 0 ? 1 : 0;
-            power.AuxCardUid = WithChildren(turn).Any(n => n.UsesSourceCard) || turn.Nested != null ? card.CardUid : (ushort)0;
+            power.AuxCardUid = turn.UsesSourceCard ? card.CardUid : (ushort)0;
             power.TargetSlot = byte.MaxValue;
             power.AmountOnTurnStart = NextIdentity(in s,rules);
             if (ignoreArming && (turn.Listeners & HotHookMask.AfterCardPlayed) != 0) power.Flags |= HotPowerFlags.BoolAux;
@@ -210,11 +208,12 @@ internal static partial class ChaosTurnRules
             (uint)p.Slot >= ChaosCardRegistry.TypesFor(p.Character).Count) return false;
         source = (ChaosCardModel)ChaosCardRegistry.Canonical(p.Character, p.Slot);
         var generated = source.Generated;
-        if (!ChaosHotCompiler.TryCompile(source, p.SourceUpgraded, out var program, out _) || program.Turns == null) return false;
+        if (!ChaosHotCompiler.ValidateInstance(source, out _) ||
+            !ChaosHotCompiler.TryCompile(generated, p.SourceUpgraded, out var program, out _) || program.Turns == null) return false;
         int root=p.ActivationRootIndex;
         var turn = root<0 ? program.Turns : program.Turns.Nested?.GetValueOrDefault(root);
         if (turn==null || turn.Root<0 && turn.Rules==null || p.IsDebuffState!=IsDebuff(turn)) return false;
-        if (p.Permanent!=turn.Permanent || WithChildren(turn).Any(n=>n.DrawsCapturedX) && p.ResolvedEnergyXValue is <0 or >short.MaxValue) return false;
+        if (p.Permanent!=turn.Permanent || turn.DrawsCapturedX && p.ResolvedEnergyXValue is <0 or >short.MaxValue) return false;
         var growth=p.RollingDamageGrowth;
         if ((growth.Length&1)!=0) return false;
         for(int i=0;i<growth.Length;i+=2)
@@ -251,21 +250,21 @@ internal static partial class ChaosTurnRules
                 AppendCapture(values,captured[i],captured[i+1]);
         int snapshot=BindSnapshot(f,p.SourceUpgraded,values.ToString(),ctx.EnsurePowerDefById);
         var turn = f.Program(p.SourceUpgraded,p.ActivationRootIndex,snapshot)!;
-        var frame = new Frame(X: WithChildren(turn).Any(n => n.DrawsCapturedX) ? checked((short)p.ResolvedEnergyXValue) : (short)0,
-            TargetId: WithChildren(turn).Any(n => n.NeedsEnemy) ? p.SourceTargetCombatId : -1, Rule: ChaosCombatRules.ImportState(turn.Rules,p),
-            Activation:p.ActivationRootIndex,StarX:WithChildren(turn).Any(n=>n.CapturesStarX) ? p.ResolvedStarXValue : 0, Snapshot:snapshot);
+        var frame = new Frame(X: turn.DrawsCapturedX ? checked((short)p.ResolvedEnergyXValue) : (short)0,
+            TargetId: turn.CapturesTarget ? p.SourceTargetCombatId : -1, Rule: ChaosCombatRules.ImportState(turn.Rules,p),
+            Activation:p.ActivationRootIndex,StarX:turn.CapturesStarX ? p.ResolvedStarXValue : 0, Snapshot:snapshot);
         // Normally AA saves the chosen resource as SpecialXValue. Preserve a distinct saved value as well.
         if (p.SpecialXValue != (root.Definition!.HasStarCostX ? frame.StarX : frame.X) &&
-            WithChildren(turn).Any(n => n.Rules?.Any(r => r.ReplayUsesX) == true))
+            (turn.ReplaysX || turn.Nested?.Values.Any(n => n.ReplaysX) == true))
             frame = frame with { SpecialXOverride = p.SpecialXValue };
-        if (turn.Nodes().Any(n => n.Event == "all_melodies_gained"))
+        if (turn.AnyNode(n => n.Event == "all_melodies_gained"))
             frame = frame with { PaidMelodies = p.PaidFoolMelodyCompletions.Aggregate(0,
                 (bits, reset) => bits | HotFoolState.GetMelodyCompletionBit(reset)) };
         var growth=p.RollingDamageGrowth;
         for(int i=0;i<growth.Length;i+=2) frame=frame with { Growth=WithGrowth(frame.Growth,growth[i],growth[i+1]) };
         var legacy=p.LegacyRollingGrowth();
         if(legacy.Growth>0) frame=frame with { Growth=WithGrowth(frame.Growth,legacy.Index,legacy.Growth) };
-        foreach (var node in turn.Nodes())
+        foreach (var node in Nodes(turn))
         {
             int counter = node.Event switch {
                 "cards_played_this_turn_threshold" => p.CardsPlayedTowardTrigger,
@@ -288,7 +287,7 @@ internal static partial class ChaosTurnRules
             int uses = p._triggerLimitTimepoint == ChaosAbilityTriggerLimiter.CurrentTimepoint ? p._triggerActivationsThisTimepoint.GetValueOrDefault(node.Root) : 0;
             frame = frame with { Counters = Set(frame.Counters,node.Root,counter), Uses = Set(frame.Uses,node.Root,uses) };
         }
-        ushort uid = WithChildren(turn).Any(n => n.UsesSourceCard) || turn.Nested!=null ? SourceUid(p, cardToUid) : (ushort)0;
+        ushort uid = turn.UsesSourceCard ? SourceUid(p, cardToUid) : (ushort)0;
         __result = new() { PowerDefId = f.Id(frame.Activation), OwnerSlot = 0, ApplierSlot = 0, TargetSlot = byte.MaxValue,
             Amount = 1, AmountOnTurnStart = powerIdx + 1, AuxCardUid = uid, Aux0 = id, Aux1 = p.SourceUpgraded ? 1 : 0,
             Flags = HotPowerFlags.Instanced | ((turn.Listeners & HotHookMask.AfterCardPlayed) != 0 && p.IgnoreArmingCardPlay ? HotPowerFlags.BoolAux : 0) };
@@ -334,15 +333,15 @@ internal static partial class ChaosTurnRules
             if (frame.Activation>=0) text.Append("/arm").Append(frame.Activation);
             for(int j=0;2*j<frame.Growth.Length;j++)
                 if (GrowthAt(frame.Growth,j) is >0 and var growth) text.Append("/g").Append(j).Append('=').Append(growth);
-            foreach (var node in turn.Nodes())
+            foreach (var node in Nodes(turn))
             {
                 int value = Value(frame.Counters,node.Root), uses = Value(frame.Uses,node.Root);
                 if (value != 0) text.Append("/c").Append(node.Root).Append('=').Append(value);
                 if (uses != 0) text.Append("/u").Append(node.Root).Append('=').Append(uses);
             }
             if ((power.Flags & HotPowerFlags.BoolAux) != 0) text.Append("/arming");
-            if (WithChildren(turn).Any(n => n.DrawsCapturedX)) text.Append("/x").Append(frame.X);
-            if (WithChildren(turn).Any(n => n.CapturesStarX)) text.Append("/starX").Append(frame.StarX);
+            if (turn.DrawsCapturedX) text.Append("/x").Append(frame.X);
+            if (turn.CapturesStarX) text.Append("/starX").Append(frame.StarX);
             if (frame.SpecialXOverride is int special) text.Append("/specialX").Append(special);
             text.Append("),");
         }

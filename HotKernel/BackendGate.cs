@@ -1,8 +1,5 @@
 using System.Reflection;
 using System.Runtime.Loader;
-using AutoAnthony;
-using CombatSolver.HotKernel;
-using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Models;
 

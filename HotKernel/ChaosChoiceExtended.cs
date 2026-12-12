@@ -1,5 +1,3 @@
-using CombatSolver.HotKernel;
-using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Cards;
 
 namespace AutoAnthonyCombatSolverBridge.HotKernel;

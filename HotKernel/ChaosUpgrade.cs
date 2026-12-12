@@ -1,10 +1,6 @@
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
-using AutoAnthony;
-using ChaosCardGenerator;
-using CombatSolver.HotKernel;
-using HarmonyLib;
 
 namespace AutoAnthonyCombatSolverBridge.HotKernel;
 

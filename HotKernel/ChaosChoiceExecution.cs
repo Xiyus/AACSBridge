@@ -1,8 +1,6 @@
 using System.Runtime.CompilerServices;
 using CombatSolver;
-using CombatSolver.HotKernel;
 using CombatSolver.HotSearch;
-using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Cards;
 
 namespace AutoAnthonyCombatSolverBridge.HotKernel;
@@ -23,8 +21,8 @@ internal static partial class ChaosChoices
 
     internal static void Install(Harmony harmony)
     {
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotPlanMaterializer), "ResolvePromptMetadata"),
-            postfix: new HarmonyMethod(typeof(ChaosChoices), nameof(StampPrompt)));
+        new HotPatchScope.Patches(harmony, typeof(ChaosChoices)).Add(
+            typeof(HotPlanMaterializer), "ResolvePromptMetadata", postfix: nameof(StampPrompt));
         InstallExtended(harmony);
     }
 

@@ -101,9 +101,9 @@ internal static class ImportChecks
             CheckMixedRandomPool(check, rules, branch, id, unsafeId);
             var partial = Card("N:E", "SLOT_PARTIAL", partialUpgrade: true);
             ushort partialId = ChaosHotImport.GetCanonical(first, partial);
-            bool buildsBase = ChaosHotCompiler.TryCompile(partial, false, out _, out var baseReason);
-            bool buildsPlus = ChaosHotCompiler.TryCompile(partial, true, out _, out var plusReason);
-            bool held = ChaosHotCompiler.IsManualOnly(partial);
+            bool buildsBase = ChaosHotCompiler.TryCompile(partial.Generated, false, out _, out var baseReason);
+            bool buildsPlus = ChaosHotCompiler.TryCompile(partial.Generated, true, out _, out var plusReason);
+            bool held = ChaosHotCompiler.IsManualOnly(partial.Generated);
             check(buildsBase && !buildsPlus && held, $"only the base can execute ({baseReason}/{plusReason}, held={held})");
             Set(rules, nameof(HotRules.Cards), first.Cards.ToArray());
             Set(rules, nameof(HotRules.EffectOps), first.EffectOps.ToArray());
@@ -116,6 +116,9 @@ internal static class ImportChecks
                 int n = HotCombatEngine.EnumerateLegalActions(in s, null, rules, actions);
                 return actions.Take(n).Any(a => a.Kind == HotActionKind.PlayCard && a.SlotOrHandIdx == 0);
             }
+            check(ChaosHotImport.CanPreview(first.Cards[partialId], 0) && !ChaosHotImport.CanPreview(first.Cards[partialId], 1)
+                && !ChaosHotImport.CanPreview(first.Cards[opaque], 0) && !ChaosHotImport.CanPreview(first.Cards[unsafeId], 0),
+                "previews distinguish a missing upgrade, a passive-only card and an unsafe definition");
             bool offeredBase = Offered(in regular);
             regular.Cards[0].UpgradeLevel = 1;
             bool offeredPlus = Offered(in regular);
@@ -124,6 +127,20 @@ internal static class ImportChecks
             regular.PlayCount = 1;
             check(Interrupted(() => HotCombatEngine.ExecuteCardEffects(ref regular, ref cold, rules, new HotExecScratch(), 0, -1), "SLOT_PARTIAL"),
                 "autoplay guards the same opaque upgrade even though its base form is playable");
+            CardUpgradeEffect[] effects = [new(CardUpgradeKind.ReduceCost, Delta: 1)];
+            var mutable = Card(energy.Generated with { Upgrade = new(1, effects, "", [], "") }, "SLOT_EDIT");
+            check(ChaosHotImport.CanImport(mutable), "an ordinary upgrade is admitted before a live edit");
+            effects[0] = new((CardUpgradeKind)int.MaxValue, Delta: 1);
+            bool refusedUpgrade = false;
+            try { ChaosHotImport.CanImport(mutable); }
+            catch (IncompatibleGameplayModException) { refusedUpgrade = true; }
+            check(refusedUpgrade, "an unmodified base form cannot hide an invalid upgrade in the same definition");
+            energy._requestedPostPlayPile = 0;
+            bool refusedMove = false;
+            try { AccessTools.DeclaredMethod(typeof(ChaosHotImport), "ImportInstance").Invoke(null, [first, energy, null, null, null, null, null]); }
+            catch (TargetInvocationException e) when (e.InnerException is IncompatibleGameplayModException) { refusedMove = true; }
+            check(refusedMove && ChaosHotImport.GetProgram(def, 0) != null,
+                "a pending pile move cannot reuse or invalidate a previously admitted program");
             var edited = Card("N:E", "SLOT_A");
             AccessTools.Field(typeof(ChaosCardModel), "_tinkeredDefinition").SetValue(edited, edited.Generated);
             bool rejected = false;
@@ -131,8 +148,25 @@ internal static class ImportChecks
             catch (IncompatibleGameplayModException) { rejected = true; }
             check(rejected && first.Cards[id].Entry == "SLOT_A", "a different instance definition cannot borrow the canonical program");
             CheckGrowthKeys(check);
+            var foreign = (ForeignCard)RuntimeHelpers.GetUninitializedObject(typeof(ForeignCard));
+            AccessTools.Field(typeof(AbstractModel), "<Id>k__BackingField").SetValue(foreign, energy.Id);
+            bool active = ChaosRunDefinitions._runActive;
+            try
+            {
+                ChaosRunDefinitions._runActive = true;
+                check(ChaosHotImport.GetCanonical(first, foreign) == id && !ChaosHotImport.CanPreview(def, 0)
+                    && !ChaosHotImport.IsImported(def) && Interrupted(() => ChaosHotImport.CheckGeneratedDefinition(rules, def), "SLOT_A"),
+                    "a foreign card reusing an AA slot blocks that entry even after successful capture");
+            }
+            finally { ChaosRunDefinitions._runActive = active; }
         }
         finally { HotPatchScope.Run(harmony, () => harmony.UnpatchAll(harmony.Id)); }
+    }
+
+    private sealed class ForeignCard() : CardModel(0, CardType.Skill, CardRarity.Common, TargetType.Self, true)
+    {
+        protected override Task OnPlay(MegaCrit.Sts2.Core.GameActions.Multiplayer.PlayerChoiceContext context, CardPlay play)
+            => Task.CompletedTask;
     }
 
     private static ChaosCard000 Card(string template, string entry, bool unknown = false, bool partialUpgrade = false)

@@ -1,20 +1,10 @@
-using global::AutoAnthony;
-using ChaosCardGenerator;
-using CombatSolver.HotKernel;
-
 namespace AutoAnthonyCombatSolverBridge.HotKernel;
 
 internal sealed record ChaosHotProgram(HotCardEffectOp[] Ops, short Damage, short Block, short Magic, byte Hits,
-    ChaosDirectPlan? Direct = null, ChaosTurnProgram? Turns = null, ChaosDirectPlan? NativeSource = null);
+    ChaosDirectPlan? Direct = null, ChaosTurnProgram? Turns = null);
 
 internal static class ChaosHotCompiler
 {
-
-    internal static bool IsManualOnly(ChaosCardModel card)
-    {
-        try { return !HasUnmodeledState(card) && IsManualOnly(card.Generated) && HasDefinitionValues(card); }
-        catch { return false; }
-    }
 
     internal static bool IsManualOnly(GeneratedCard card)
     {
@@ -74,23 +64,14 @@ internal static class ChaosHotCompiler
         return true;
     }
 
-    internal static bool TryCompile(ChaosCardModel card, out ChaosHotProgram program, out string reason,
-        Func<HotPowerId, ushort>? ensurePowerDef = null)
-        => TryCompile(card, card.IsUpgraded, out program, out reason, ensurePowerDef);
-
-    internal static bool TryCompile(ChaosCardModel card, bool upgraded, out ChaosHotProgram program,
-        out string reason, Func<HotPowerId, ushort>? ensurePowerDef = null)
+    internal static bool ValidateInstance(ChaosCardModel card, out string reason)
     {
-        program = null!;
+        reason = "";
         try
         {
-            var generated = card.Generated;
             if (HasUnmodeledState(card))
                 return Reject("AA card has modified combat values or a pending pile move/transformation", out reason);
-            if (!TryCompile(generated, upgraded, out var compiled, out reason, ensurePowerDef)) return false;
-
             if (!HasDefinitionValues(card)) return Reject("AA instance values differ from its definition", out reason);
-            program = compiled;
             return true;
         }
         catch (Exception e)

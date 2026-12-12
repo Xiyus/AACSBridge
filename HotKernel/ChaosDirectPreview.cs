@@ -1,7 +1,4 @@
 using System.Runtime.CompilerServices;
-using AutoAnthony;
-using ChaosCardGenerator;
-using CombatSolver.HotKernel;
 
 namespace AutoAnthonyCombatSolverBridge.HotKernel;
 
@@ -61,10 +58,9 @@ internal static partial class ChaosDirect
                 ops[i] = fixedOp with { RuntimeSpec=ScaleSpecialSlots(ops[i].RuntimeSpec!,resource) };
             }
         int index = ops.ToList().FindIndex(CardEffectRules.IsEnemyDamage);
-        var skip = new ChaosDirectStep(DirectKind.Skip);
-        var steps = Enumerable.Repeat(skip, ops.Length).ToArray();
-        var plan = new ChaosDirectPlan(steps, false, false, false, false, false, DoubleXThreshold(card));
-        if (index < 0) return new(default, -1, plan);
+        if (index < 0) return new(default, -1, new([], false, DoubleXThreshold(card)));
+        var steps = new ChaosDirectStep[ops.Length];
+        Array.Fill(steps, new(DirectKind.Skip));
         var op = ops[index];
         if (op.RuntimeSpec is not { } spec) return null;
         string? primaryId = ChaosOperationVariables.TryGetInitialSlot(card.Operations[index], out var slot)
@@ -104,7 +100,7 @@ internal static partial class ChaosDirect
             }
             steps[i] = step;
         }
-        return new(amount, index, plan);
+        return new(amount, index, new(steps, false, DoubleXThreshold(card)));
     }
 
     internal static bool TryPreviewFirstDamage(in CombatHotState s, HotRules rules, in HotCard card, HotCardDef def, out int damage)

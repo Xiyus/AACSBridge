@@ -20,8 +20,10 @@ internal static class ProxyChecks
             ("I:ProxyAtomic_SignalBoost", HotPowerId.SignalBoostPower, HotCardOpKind.ApplyPowerSelf, 1) })
         {
             var op = Atom(template);
-            check(ChaosHotCompiler.TryCompile(Card(op), false, out var program, out _, id => id == expected ? (ushort)77 : (ushort)0)
-                && (program.Direct ?? program.NativeSource)?.Steps.Single() is { Kind: DirectKind.Power } step
+            ushort Resolve(HotPowerId id) => id == expected ? (ushort)77 : (ushort)0;
+            check(ChaosHotCompiler.TryCompile(Card(op), false, out _, out _, Resolve)
+                && ChaosDirect.TryCompile(Card(op), false, out var program, out _, Resolve)
+                && program.Direct?.Steps.Single() is { Kind: DirectKind.Power } step
                 && step.Native.Arg0 == 77 && step.Native.Op == kind && Math.Sign(step.Amount.Value) == sign,
                 $"{template} applies the native power with the intended target and sign");
             var changed = op with { RuntimeSpec = op.RuntimeSpec! with { Flags = [..op.RuntimeSpec!.Flags, "extra_unknown_effect"] } };
@@ -41,9 +43,10 @@ internal static class ProxyChecks
             cast.Direct?.Steps[0].Choice is { Effect: ChaosChoiceEffect.EvokeFirst } evoke && evoke.DynamicCount?.Resolve(3, 0) == 3,
             "MultiCast uses the first-orb repeat command with the captured X payment");
         var dynamicStrength = RegressionCards.At(GeneratedCharacter.Ironclad, 23, 52).Operations[0];
-        check(dynamicStrength.Template == "T:Apply" && ChaosHotCompiler.TryCompile(Card(dynamicStrength), false,
-            out var buff, out _, id => id == HotPowerId.StrengthPower ? (ushort)9 : (ushort)0) &&
-            (buff.Direct ?? buff.NativeSource)?.Steps.Single() is { Target: DirectTarget.Selected, Amount.Value: 2, Native.Arg0: 9 },
+        ushort Strength(HotPowerId id) => id == HotPowerId.StrengthPower ? (ushort)9 : (ushort)0;
+        check(dynamicStrength.Template == "T:Apply" && ChaosHotCompiler.TryCompile(Card(dynamicStrength), false, out _, out _, Strength) &&
+            ChaosDirect.TryCompile(Card(dynamicStrength), false, out var buff, out _, Strength) &&
+            buff.Direct?.Steps.Single() is { Target: DirectTarget.Selected, Amount.Value: 2, Native.Arg0: 9 },
             "a generated two-Strength enemy buff uses the same typed route after its one-Strength flag changes");
         var unreviewed = dynamicStrength with { RuntimeSpec = dynamicStrength.RuntimeSpec! with
             { Flags = [.. dynamicStrength.RuntimeSpec!.Flags, "additional_trigger"] } };

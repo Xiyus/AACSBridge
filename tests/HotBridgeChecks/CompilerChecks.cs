@@ -17,6 +17,7 @@ internal static class CompilerChecks
         }
         static GeneratedCard Card(params GeneratorOperation[] ops) =>
             new(1, GeneratedCardType.Skill, TargetMode.SingleEnemy, GeneratedRarity.Common, "", [], ops);
+        long beforeCatalog = GC.GetAllocatedBytesForCurrentThread();
         // These three 0.3.174 catalog shapes are fixtures now. Keep the printed values
         // independent of the currently installed generator and exercise both card forms.
         foreach (var (template, opcode, slot, kind, flags) in new[] {
@@ -33,6 +34,9 @@ internal static class CompilerChecks
                     p.Ops.Single().Op == kind && (kind == HotCardOpKind.GainBlock ? p.Block : p.Magic) == (plusForm ? 5 : 3),
                     $"historical {template} form (upgraded={plusForm}) compiles with its own printed value");
         }
+        // A cold scan used to allocate over 6 GB by repeatedly decoding common AA helpers.
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - beforeCatalog;
+        check(allocated < 3_000_000_000L, $"initial catalog and six form compilations allocate under 3 GB ({allocated:N0} bytes)");
         bool Rejects(GeneratedCard card) => !ChaosHotCompiler.TryCompile(card, false, out var result, out var reason) &&
             result is null && reason.Length > 0;
         var damage = Atom("T:D");
@@ -48,7 +52,7 @@ internal static class CompilerChecks
               mix.Magic == draw.RuntimeSpec!.Values[0].BaseValue, "AA damage, block and draw compile in original order");
         check(ChaosDirect.TryCompile(common, false, out var typedCommon, out _, null) &&
             typedCommon.Direct!.Steps.All(s => s.NativeScalar) && mix.Direct == null &&
-            mix.NativeSource!.Steps.SequenceEqual(typedCommon.Direct.Steps),
+            mix.Ops.SequenceEqual(ChaosNativeBytecode.Lower(common, typedCommon).Ops),
             "previously supported damage, Block and draw all receive typed instructions before native bytecode lowering");
         var upgrade = new CardUpgradePlan(1, [new(CardUpgradeKind.IncreaseNumber, 0, 3, "damage")], "", [], "");
         check(ChaosHotCompiler.TryCompile(common with { Upgrade = upgrade }, true, out var plus, out _) &&

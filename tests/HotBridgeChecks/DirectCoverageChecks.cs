@@ -344,10 +344,10 @@ internal sealed class DirectCoverageChecks
         var giantDef = ChaosHotImport.MakeDefinition(2,2,"GIANT_AA_TEST",HotCardDomain.Colorless,CardType.Attack,
             CardRarity.Common,TargetType.AllEnemies,null,null,null,0,null);
         rules.Cards[2] = giantDef;
-        var imported = (System.Runtime.CompilerServices.ConditionalWeakTable<HotCardDef,object>)
+        var imported = (System.Runtime.CompilerServices.ConditionalWeakTable<HotCardDef,ChaosHotImport.Programs>)
             AccessTools.Field(typeof(ChaosHotImport),"Imported").GetValue(null)!;
-        imported.Add(giantDef,new object());
-        imported.Add(rules.Cards[1],new object());
+        imported.Add(giantDef,new());
+        imported.Add(rules.Cards[1],new());
         ChaosDirect.CapturePreview(giantDef,Generated(GeneratedCharacter.Colorless,16,12));
         ChaosInstanceGrowth.Capture(rules.Cards[1],Sample(GeneratedCharacter.Ironclad,38));
         var wide = State((48,2,HotPileKind.Hand));

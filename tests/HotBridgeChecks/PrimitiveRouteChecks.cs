@@ -58,7 +58,7 @@ internal static class PrimitiveRouteChecks
             var scratch = new HotExecScratch();
             scratch.BeginAction([]);
             HotColdSidecar? cold = null;
-            var plan = new ChaosDirectPlan([damage, enemy], false, false, false, false, false);
+            var plan = new ChaosDirectPlan([damage, enemy], false);
             ChaosDirect.Execute(ref state, ref cold, rules, scratch, 0, 0, 0, new([], 0, 0, 0, 1, plan));
             check(state.Player is { CurrentHp: 48, Block: 0 } && state.Enemies[0].Vital is { CurrentHp: 44, Block: 4 },
                 "the changed self command consumes four Block while the enemy command bypasses its four Block");

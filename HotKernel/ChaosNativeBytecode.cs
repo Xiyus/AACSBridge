@@ -1,6 +1,3 @@
-using ChaosCardGenerator;
-using CombatSolver.HotKernel;
-
 namespace AutoAnthonyCombatSolverBridge.HotKernel;
 
 internal static class ChaosNativeBytecode
@@ -60,6 +57,6 @@ internal static class ChaosNativeBytecode
         }
         if (extraHits != 0 && (damage == null || hits + extraHits > byte.MaxValue)) return program;
         return program with { Ops = encoded, Damage = damage ?? 0, Block = block ?? 0, Magic = magic ?? 0,
-            Hits = (byte)(hits + extraHits), Direct = null, NativeSource = plan };
+            Hits = (byte)(hits + extraHits), Direct = null };
     }
 }

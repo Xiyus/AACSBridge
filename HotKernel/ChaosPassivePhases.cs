@@ -1,30 +1,16 @@
 using System.Reflection.Emit;
-using System.Runtime.CompilerServices;
-using CombatSolver.HotKernel;
-using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Cards;
 
 namespace AutoAnthonyCombatSolverBridge.HotKernel;
 
 internal static partial class ChaosPassiveRules
 {
-    private sealed record PhaseFlags(bool End, bool Return, bool ExhaustStart, bool Late);
-    private static readonly ConditionalWeakTable<HotRules, PhaseFlags> CardPhases = new();
-
-    private static PhaseFlags Phases(HotRules rules) => CardPhases.GetValue(rules, r =>
-    {
-        var entries = Frozen.GetValue(r, Index).Where(p => p != null).SelectMany(p => p!.Base.Concat(p.Plus)).ToArray();
-        return new(entries.Any(e => e.Rule is Rule.TopEnd or Rule.ExhaustEnd), entries.Any(e => e.Rule == Rule.LastTurnReturn),
-            entries.Any(e => e.Rule == Rule.ExhaustStart), entries.Any(e => e.Rule is Rule.HighCostReturn or Rule.SkillReturn));
-    });
-
     private static void InstallCardPhases(Harmony harmony)
     {
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotCombatEngine), "DispatchHooksCore"),
-            transpiler: new(typeof(ChaosPassiveRules), nameof(InsertCardPhase)));
+        var patches = new HotPatchScope.Patches(harmony, typeof(ChaosPassiveRules));
+        patches.Add(typeof(HotCombatEngine), "DispatchHooksCore", transpiler: nameof(InsertCardPhase));
         foreach (var method in new[] { "RunPlayerTurnEnd", "RunPlayerTurnSetupBody" })
-            harmony.Patch(AccessTools.DeclaredMethod(typeof(HotCombatEngine), method),
-                transpiler: new(typeof(ChaosPassiveRules), nameof(MergeStockCardPhases)));
+            patches.Add(typeof(HotCombatEngine), method, transpiler: nameof(MergeStockCardPhases));
     }
 
     // The game snapshots all listeners before the first callback. Card callbacks run
@@ -68,14 +54,23 @@ internal static partial class ChaosPassiveRules
     private static bool StockEnd(HotCustomCardId id) => id is HotCustomCardId.IAmInvincible or HotCustomCardId.HowlFromBeyond;
     private static bool StockReturn(HotCustomCardId id) => id is HotCustomCardId.Bounce or HotCustomCardId.Bolas or HotCustomCardId.ThrummingHatchet;
 
-    private static bool KeepStockLate(HotRules rules) => !Phases(rules).Late;
+    private static bool KeepStockLate(HotRules rules) => !Index(rules).Late;
+
+    private static bool ReturnsLate(Entry[] entries, bool discard, int energy, int skills)
+    {
+        foreach (var entry in entries)
+            if (entry.Rule == Rule.HighCostReturn && discard && energy >= entry.Amount ||
+                entry.Rule == Rule.SkillReturn && skills > 0 && skills % Math.Max(2, entry.Amount) == 0) return true;
+        return false;
+    }
 
     // The game's separate late pass takes a fresh snapshot, after all regular hooks.
     // All returning cards share it, including stock cards competing for the last slot.
     private static void FireLateReturns(ref CombatHotState s, HotRules rules, HotExecScratch scratch, HotHookMask hook, ref HotHookArgs args)
     {
-        if (hook != HotHookMask.AfterCardPlayed || args.ActorSlot != 0 || !Phases(rules).Late ||
-            scratch.NeedsChoice || HotCombatEngine.IsOverOrEnding(in s) || args.CardDefId == 0 || args.CardDefId >= rules.Cards.Length) return;
+        if (hook != HotHookMask.AfterCardPlayed || args.ActorSlot != 0) return;
+        var index = Index(rules);
+        if (!index.Late || scratch.NeedsChoice || HotCombatEngine.IsOverOrEnding(in s) || args.CardDefId == 0 || args.CardDefId >= rules.Cards.Length) return;
         int skills = rules.Cards[args.CardDefId].Type == CardType.Skill ? s.Counters[(int)HotCounterSlot.SkillsPlayedThisTurn] : 0;
         int energy = args.EnergySpent;
         Span<ushort> order = stackalloc ushort[256];
@@ -89,8 +84,7 @@ internal static partial class ChaosPassiveRules
             {
                 HotCustomCardId.RightHandHand => discard && energy >= HotCombatEngine.GetNamedVarInt(in card, def, "Energy", 2),
                 HotCustomCardId.MakeItSo => i < s.PlayStart && skills > 0 && skills % Math.Max(1, HotRegentNecro.GetVarInt(in card, def, "Cards", 3)) == 0,
-                _ => Entries(rules, in card).Any(e => e.Rule == Rule.HighCostReturn && discard && energy >= e.Amount ||
-                    e.Rule == Rule.SkillReturn && skills > 0 && skills % Math.Max(2, e.Amount) == 0)
+                _ => ReturnsLate(index.Entries(in card), discard, energy, skills)
             };
             if (shouldReturn) order[count++] = card.CardUid;
         }
@@ -129,26 +123,27 @@ internal static partial class ChaosPassiveRules
     }
 
     private static HotCustomCardId BatchedCardId(HotCardDef def, HotRules rules) =>
-        StockEnd(def.CardId) && Phases(rules).End || StockReturn(def.CardId) && Phases(rules).Return ? HotCustomCardId.None : def.CardId;
+        StockEnd(def.CardId) && Index(rules).End || StockReturn(def.CardId) && Index(rules).Has(Rule.LastTurnReturn) ? HotCustomCardId.None : def.CardId;
 
     private static ushort[]? SnapshotCardPhase(in CombatHotState s, HotRules rules, HotHookMask hook, ref HotHookArgs args, byte phases)
     {
         if ((phases & 1) == 0 || hook is not (HotHookMask.BeforeCardPlayed or HotHookMask.AfterCardDrawn or
-            HotHookMask.BeforeHandDraw or HotHookMask.AfterCardPlayed or HotHookMask.AfterAutoPostPlay) ||
-            Frozen.GetValue(rules, Index).Length == 0) return null;
-        if (hook == HotHookMask.BeforeHandDraw && (s.PlayerTurnNumber <= 1 || !Phases(rules).Return) ||
-            hook == HotHookMask.AfterAutoPostPlay && !Phases(rules).End) return null;
-        List<ushort>? cards = null;
+            HotHookMask.BeforeHandDraw or HotHookMask.AfterCardPlayed or HotHookMask.AfterAutoPostPlay)) return null;
+        var index = Index(rules);
+        if (index.Cards.Length == 0 || hook == HotHookMask.BeforeHandDraw && (s.PlayerTurnNumber <= 1 || !index.Has(Rule.LastTurnReturn)) ||
+            hook == HotHookMask.AfterAutoPostPlay && !index.End) return null;
+        Span<ushort> cards = s.TotalCardCount <= 256 ? stackalloc ushort[s.TotalCardCount] : new ushort[s.TotalCardCount];
+        int count = 0;
         for (int i = 0; i < s.TotalCardCount; i++)
         {
             ref readonly var card = ref s.Cards[i];
             var def = rules.Cards[card.CardDefId];
             bool stock = hook == HotHookMask.BeforeHandDraw && StockReturn(def.CardId) || hook == HotHookMask.AfterAutoPostPlay && StockEnd(def.CardId);
-            if (!stock && ((def.HookMask & hook) == 0 || Entries(rules, in card).Length == 0)) continue;
+            if (!stock && (def.HookMask & hook) == 0) continue;
             if (hook is HotHookMask.AfterCardPlayed or HotHookMask.AfterCardDrawn && card.CardUid != args.CardUid) continue;
-            (cards ??= []).Add(card.CardUid);
+            if (stock || index.Entries(in card).Length != 0) cards[count++] = card.CardUid;
         }
-        return cards?.ToArray();
+        return count == 0 ? null : cards[..count].ToArray();
     }
 
     private static bool FireCardPhase(ref CombatHotState s, ref HotColdSidecar? cold, HotRules rules, HotExecScratch scratch,
@@ -157,6 +152,7 @@ internal static partial class ChaosPassiveRules
         int played = hook == HotHookMask.BeforeCardPlayed ? HotCombatEngine.FindCardIndexByUidAnyPile(in s, args.CardUid) : -1;
         var type = played < 0 ? default : rules.Cards[s.Cards[played].CardDefId].Type;
         bool ethereal = played >= 0 && HotCombatEngine.IsCardEthereal(in s, in s.Cards[played], rules);
+        var index = Index(rules);
         foreach (ushort uid in cards)
         {
             if (scratch.NeedsChoice || HotCombatEngine.IsOverOrEnding(in s)) break;
@@ -164,14 +160,15 @@ internal static partial class ChaosPassiveRules
             if (i < 0) continue;
             var card = s.Cards[i];
             var def = rules.Cards[card.CardDefId];
+            var entries = index.Entries(in card);
             switch (hook)
             {
-                case HotHookMask.AfterCardDrawn: ApplyDrawn(ref s.Cards[i], ref cold, rules); break;
+                case HotHookMask.AfterCardDrawn: ApplyDrawn(ref s.Cards[i], ref cold, rules, entries); break;
                 case HotHookMask.BeforeCardPlayed when args.ActorSlot == 0 && played >= 0:
-                    ApplyBeforePlay(ref s.Cards[i], ref cold, rules, type, ethereal);
+                    ApplyBeforePlay(ref s.Cards[i], ref cold, entries, type, ethereal);
                     break;
                 case HotHookMask.AfterCardPlayed when args.ActorSlot == 0:
-                    if (Entries(rules, in card).Any(e => e.Rule == Rule.LastTurnReturn))
+                    if (entries.Any(e => e.Rule == Rule.LastTurnReturn))
                         ChaosInstanceGrowth.SetLastPlayTurn(rules,ref s.Cards[i],s.PlayerTurnNumber);
                     break;
                 case HotHookMask.BeforeHandDraw when i >= s.HandCount && ChaosInstanceGrowth.LastPlayTurn(rules,in card) == s.PlayerTurnNumber - 1:
@@ -179,7 +176,6 @@ internal static partial class ChaosPassiveRules
                     else if (s.HandCount < (s.MaxHandSize == 0 ? 10 : s.MaxHandSize)) HotPiles.MoveCard(ref s, i, HotPileKind.Hand, s.HandCount);
                     break;
                 case HotHookMask.AfterAutoPostPlay:
-                    var entries = Entries(rules, in card);
                     if (i >= s.ExhaustStart && i < s.PlayStart)
                     {
                         if (def.CardId == HotCustomCardId.HowlFromBeyond) HotCombatEngine.AutoPlayCard(ref s, ref cold, rules, scratch, i);

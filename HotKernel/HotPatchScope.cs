@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
-using HarmonyLib;
 
 namespace AutoAnthonyCombatSolverBridge.HotKernel;
 
@@ -8,6 +7,19 @@ internal static class HotPatchScope
 {
     private static readonly object Sync = new();
     [ThreadStatic] private static bool _installing;
+
+    internal readonly struct Patches(Harmony owner, Type hooks, bool throwIfMissing = false)
+    {
+        private HarmonyMethod? Hook(string? name) => name == null ? null : new(hooks, name);
+
+        internal void Add(Type target, string method, string? prefix = null, string? postfix = null,
+            string? transpiler = null, string? finalizer = null)
+        {
+            var original = AccessTools.DeclaredMethod(target, method);
+            if (throwIfMissing && original == null) throw new MissingMethodException(target.FullName, method);
+            owner.Patch(original!, Hook(prefix), Hook(postfix), Hook(transpiler), finalizer: Hook(finalizer));
+        }
+    }
 
     internal static void Run(Harmony owner, Action install)
     {

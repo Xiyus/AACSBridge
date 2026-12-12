@@ -108,7 +108,7 @@ internal static class CoverageAudit
     }
 
     private static string Route(ChaosHotProgram program) => program.Turns != null ? "triggered" : program.Direct != null
-        ? "direct" : program.NativeSource != null ? "native-bytecode" : throw new InvalidOperationException("Missing typed program.");
+        ? "direct" : program.Ops.Length > 0 ? "native-bytecode" : throw new InvalidOperationException("Missing typed program.");
 
     private sealed record Row(string character, int i, string state, bool basic, bool plus, string reason, string EnglishDescription,
         string[] ops, string? basicRoute, string? plusRoute);

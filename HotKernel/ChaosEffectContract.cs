@@ -1,11 +1,4 @@
 using System.Reflection;
-using System.Runtime.CompilerServices;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.RegularExpressions;
-using AutoAnthony;
-using AutoAnthonyCombatSolverBridge.Bootstrap;
-using ChaosCardGenerator;
 
 namespace AutoAnthonyCombatSolverBridge.HotKernel;
 
@@ -15,8 +8,7 @@ internal static class ChaosEffectContract
         HashSet<(string Template, string Opcode, string Variant, string Target, OperationScope Scope, bool Single)> Immediate);
     private static readonly Lazy<Catalog> Installed = new(LoadAtoms);
     internal static ILookup<string, ComponentAtom> ReviewedAtoms => Installed.Value.Other;
-    private static readonly Lazy<Dictionary<string,string>> ReferenceMethods = new(() => ReadLines("EffectMethods.tsv")
-        .Select(line => line.Split('\t')).ToDictionary(row => row[0], row => row[1], StringComparer.Ordinal));
+    private static readonly Lazy<HashSet<string>> ReferenceMethods = new(() => ReadContracts("EffectMethods.tsv"));
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string,(string Hash, string? Error)> Digests = new();
     private static readonly string[] CommonRoots = ["Card.OnPlay", "Executor.Play", "Executor.ExecuteWithResolvedTarget"];
     private static readonly Lazy<string?> CommonFailure = new(() =>
@@ -43,8 +35,7 @@ internal static class ChaosEffectContract
         catch (Exception error) { return error.Message; }
     }
 
-    internal static bool MethodMatches(string member) => ReferenceMethods.Value.TryGetValue(member, out var expected) &&
-        Inspect(member).Hash == expected;
+    internal static bool MethodMatches(string member) => ReferenceMethods.Value.Contains(member + "\t" + Inspect(member).Hash);
 
     private static (string Hash,string? Error) Inspect(string member) => Digests.GetOrAdd(member, static key =>
     {
@@ -55,17 +46,25 @@ internal static class ChaosEffectContract
     private static GeneratorOperation ToOperation(ComponentAtom atom) => new(atom.Template, atom.Scope, atom.ChineseText,
         new Dictionary<string, int>(), RequiresSingleTarget: atom.RequiresSingleTarget, RuntimeSpec: OperationRuntimeSpecCompiler.GetOrCompile(atom));
 
-    private static string[] ReadLines(string resource)
+    private static HashSet<string> ReadContracts(string resource)
     {
         using var stream = typeof(ChaosEffectContract).Assembly.GetManifestResourceStream(resource)
             ?? throw new InvalidDataException($"Missing reviewed AA effect contract {resource}");
         using var reader = new StreamReader(stream);
-        return reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        // The last column lists independently reviewed hashes for the same layout.
+        var entries = new HashSet<string>(StringComparer.Ordinal);
+        while (reader.ReadLine() is { } line)
+        {
+            int split = line.LastIndexOf('\t') + 1;
+            foreach (var hash in line[split..].Split('|', StringSplitOptions.RemoveEmptyEntries))
+                entries.Add(line[..split] + hash);
+        }
+        return entries;
     }
 
     private static Catalog LoadAtoms()
     {
-        var programs = ReadLines("EffectPrograms.tsv").ToHashSet(StringComparer.Ordinal);
+        var programs = ReadContracts("EffectPrograms.tsv");
         var reviewed = new List<ComponentAtom>();
         var immediate = new HashSet<(string,string,string,string,OperationScope,bool)>();
         var decisions = new Dictionary<string,bool>(StringComparer.Ordinal);
@@ -159,16 +158,17 @@ internal static class ChaosEffectContract
             if (digest.Length == 0) throw new MissingMethodException(name);
             evidence.Add(name + "=" + digest);
         }
-        string stamp = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n',evidence))));
+        string stamp = ChaosDispatchRoutes.Hash(string.Join('\n',evidence));
         return Layout(atom,op) + "\t" + stamp;
     }
 
     private static IEnumerable<string> MethodsFor(GeneratorOperation op)
     {
         var spec = op.RuntimeSpec!;
-        yield return ChaosPileEffects.Handles(op) ? "Executor.StructuredEntry" : "Executor.Execute";
+        bool pile = ChaosPileEffects.Handles(op);
+        yield return pile ? "Executor.StructuredEntry" : "Executor.Execute";
         if (spec.Values.Count != 0) yield return "Card.OperationAmount";
-        if (ChaosPileEffects.Handles(op)) yield return "Executor.TryExecuteStructuredCommon";
+        if (pile) yield return "Executor.TryExecuteStructuredCommon";
         if (spec.Opcode == "deal_damage" || op.Scope == OperationScope.Modifier)
         {
             yield return "Executor.DamageAndHits";
@@ -178,10 +178,6 @@ internal static class ChaosEffectContract
             yield return "Executor.ConditionMatches";
         foreach (var member in ChaosCallbackRoutes.MethodsFor(op)) yield return member;
     }
-
-    // Compiler-generated type/member ordinals and metadata tokens may move in an unrelated rebuild.
-    private static readonly Regex GeneratedOrdinal = new(@"(>d__|>b__|>g__[^|]+\||DisplayClass)\d+",
-        RegexOptions.CultureInvariant);
 
     internal static string MethodDigest(string name)
     {
@@ -201,27 +197,8 @@ internal static class ChaosEffectContract
         };
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public |
             BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
-        var roots = type.GetMethods(flags).Where(m => m.Name == member).OrderBy(m => m.ToString(),StringComparer.Ordinal).ToArray();
+        var roots = type.GetMethods(flags).Where(m => m.Name == member).ToArray();
         if (roots.Length == 0) throw new MissingMethodException(type.FullName, member);
-        var visited = new HashSet<MethodBase>();
-        var parts = new List<string>();
-        void Visit(MethodBase method)
-        {
-            if (!visited.Add(method)) return;
-            if (HarmonyLib.Harmony.GetPatchInfo(method)?.Owners.Count > 0 && !ChaosEvokeText.IsOwnLookupPatch(method))
-                throw new InvalidDataException($"Patched opaque dependency {method.DeclaringType}.{method.Name} ({string.Join(",",HarmonyLib.Harmony.GetPatchInfo(method).Owners)})");
-            parts.Add(BehaviorContract.Fingerprint(method, s => GeneratedOrdinal.Replace(s, "$1#"), target =>
-            {
-                if (target.DeclaringType == typeof(ChaosOperationExecutor) && target.Name is "Play" or "ExecuteWithResolvedTarget" or "Execute" or "TryExecuteStructuredCommon" or
-                    "TryExecuteStructuredDamage" or "ExecuteOriginalOperation" or "ExecuteFoolOperation" or "ExecuteIndependent" or
-                    "ExecuteColorlessOperation" or "ExecuteDefectOperation" or "ExecuteNecrobinderOperation" or "ExecuteRegentOperation")
-                    return; // The selected operation has a separate control-flow proof for this dispatcher.
-                Visit(target);
-            }));
-            if (method.GetCustomAttribute<AsyncStateMachineAttribute>() is { } state)
-                Visit(state.StateMachineType.GetMethod("MoveNext", flags)!);
-        }
-        foreach (var root in roots) Visit(root);
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', parts))));
+        return ChaosDispatchRoutes.MethodDigest(roots);
     }
 }

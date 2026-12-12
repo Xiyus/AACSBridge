@@ -10,6 +10,7 @@
     <NoWarn>$(NoWarn);MSB3270</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <Using Include="AutoAnthony;CombatSolver.HotKernel;ChaosCardGenerator;HarmonyLib" />
     <Compile Include="../AutoAnthonyCombatSolverBridgeCode/Bootstrap/BehaviorContract.cs" Link="BehaviorContract.cs" />
     <EmbeddedResource Include="EffectPrograms.tsv;EffectMethods.tsv;EffectCallbacks.tsv" LogicalName="%(Filename)%(Extension)" />
     <Reference Include="AutoAnthony" HintPath="$(AutoAnthonyDllDir)/AutoAnthony.dll" Private="false" />

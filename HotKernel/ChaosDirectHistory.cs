@@ -1,8 +1,6 @@
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using System.Globalization;
-using CombatSolver.HotKernel;
-using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Combat.History;
 using MegaCrit.Sts2.Core.Entities.Cards;
@@ -26,19 +24,16 @@ internal static class ChaosDirectHistory
         if (combat == null || CombatManager.Instance?.History is not { } history) return;
         foreach (var entry in history.CardPlaysFinished)
             if (entry.CardPlay.Player == player && entry.HappenedThisTurn(combat))
-                RecordCard(ref s, entry.CardPlay.Card.Type, entry.CardPlay.Card.Tags.Contains(CardTag.OstyAttack));
+                RecordCard(ref s, entry.CardPlay.Card.Type, entry.CardPlay.Card.Tags.Contains(MegaCrit.Sts2.Core.Entities.Cards.CardTag.OstyAttack));
     }
 
     internal static void Install(Harmony harmony)
     {
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotCombatEngine), "ResetPlayerTurnCounters"),
-            postfix: new(typeof(ChaosDirectHistory), nameof(Reset)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotCombatEngine), "RunEnemyTurn"),
-            prefix: new(typeof(ChaosDirectHistory), nameof(BeginEnemyTurn)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotCombatEngine), "ResolveMovedCardInPlay"),
-            transpiler: new(typeof(ChaosDirectHistory), nameof(TrackFinished)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotContinuationStamp), nameof(HotContinuationStamp.CaptureFromHot)),
-            postfix: new(typeof(ChaosDirectHistory), nameof(Stamp)));
+        var patches = new HotPatchScope.Patches(harmony, typeof(ChaosDirectHistory));
+        patches.Add(typeof(HotCombatEngine), "ResetPlayerTurnCounters", postfix: nameof(Reset));
+        patches.Add(typeof(HotCombatEngine), "RunEnemyTurn", prefix: nameof(BeginEnemyTurn));
+        patches.Add(typeof(HotCombatEngine), "ResolveMovedCardInPlay", transpiler: nameof(TrackFinished));
+        patches.Add(typeof(HotContinuationStamp), nameof(HotContinuationStamp.CaptureFromHot), postfix: nameof(Stamp));
     }
 
     private static void BeginEnemyTurn(ref CombatHotState s)

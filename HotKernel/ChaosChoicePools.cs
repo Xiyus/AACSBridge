@@ -1,7 +1,3 @@
-using AutoAnthony;
-using ChaosCardGenerator;
-using CombatSolver.HotKernel;
-using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Combat.History.Entries;
 using MegaCrit.Sts2.Core.Context;
@@ -42,17 +38,13 @@ internal static partial class ChaosChoices
 
     private static void InstallGenerationPools(Harmony harmony)
     {
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotRootBuilder), nameof(HotRootBuilder.BuildFromLive)),
-            prefix: new(typeof(ChaosChoices), nameof(BeginChoiceRoot)), postfix: new(typeof(ChaosChoices), nameof(InstallChoiceRoot)),
-            finalizer: new(typeof(ChaosChoices), nameof(EndChoiceRoot)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(Builder), nameof(Builder.PreRegisterPoolsAndTokens)),
-            postfix: new(typeof(ChaosChoices), nameof(RegisterShootPool)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotRootBuilder), nameof(HotRootBuilder.ImportLivePile)),
-            postfix: new(typeof(ChaosChoices), nameof(CaptureLiveUids)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotCombatEngine), nameof(HotCombatEngine.TriggerNightmarePower)),
-            prefix: new(typeof(ChaosChoices), nameof(ResolveNightmare)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotCombatEngine), nameof(HotCombatEngine.RunAutoPrePlayPhase)),
-            transpiler: new(typeof(ChaosChoices), nameof(TraceHistoryDupe)));
+        var patches = new HotPatchScope.Patches(harmony, typeof(ChaosChoices));
+        patches.Add(typeof(HotRootBuilder), nameof(HotRootBuilder.BuildFromLive),
+            prefix: nameof(BeginChoiceRoot), postfix: nameof(InstallChoiceRoot), finalizer: nameof(EndChoiceRoot));
+        patches.Add(typeof(Builder), nameof(Builder.PreRegisterPoolsAndTokens), postfix: nameof(RegisterShootPool));
+        patches.Add(typeof(HotRootBuilder), nameof(HotRootBuilder.ImportLivePile), postfix: nameof(CaptureLiveUids));
+        patches.Add(typeof(HotCombatEngine), nameof(HotCombatEngine.TriggerNightmarePower), prefix: nameof(ResolveNightmare));
+        patches.Add(typeof(HotCombatEngine), nameof(HotCombatEngine.RunAutoPrePlayPhase), transpiler: nameof(TraceHistoryDupe));
         var channel = AccessTools.GetDeclaredMethods(typeof(HotCombatEngine)).Single(m =>
             m.Name == nameof(HotCombatEngine.ChannelOrb) && m.GetParameters()[4].ParameterType == typeof(byte));
         harmony.Patch(channel, transpiler: new(typeof(ChaosChoices), nameof(TraceChannel)));

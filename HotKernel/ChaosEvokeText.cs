@@ -1,6 +1,4 @@
 using System.Text.RegularExpressions;
-using ChaosCardGenerator;
-using HarmonyLib;
 
 namespace AutoAnthonyCombatSolverBridge.HotKernel;
 

@@ -3,7 +3,6 @@ using CombatSolver.HotKernel;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using static ChoiceChecks;
-using System.Reflection;
 
 internal static class ChoiceExtendedChecks
 {
@@ -166,9 +165,9 @@ internal static class ChoiceExtendedChecks
         var card = Card(Atom(template));
         ChaosChoices.CaptureBaseResult(rules.Cards[1], card);
         if (!ChaosHotCompiler.TryCompile(card, false, out var plan, out string error)) throw new Exception(error);
-        var table = AccessTools.Field(typeof(ChaosHotImport), "SeparatePrograms").GetValue(null)!;
-        var forms = Activator.CreateInstance(typeof(ChaosHotImport).GetNestedType("Programs", BindingFlags.NonPublic)!, [plan, plan, ""])!;
-        AccessTools.Method(table.GetType(), "AddOrUpdate").Invoke(table, [rules.Cards[1], forms]);
+        var table = (System.Runtime.CompilerServices.ConditionalWeakTable<HotCardDef,ChaosHotImport.Programs>)
+            AccessTools.Field(typeof(ChaosHotImport), "Imported").GetValue(null)!;
+        table.AddOrUpdate(rules.Cards[1], new(plan, plan));
         var s = State((11,3,HotPileKind.Hand));
         s.Cards[s.PlayStart].BaseReplayCount = 1;
         HotColdSidecar? cold = null;

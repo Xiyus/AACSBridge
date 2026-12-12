@@ -1,10 +1,6 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
-using AutoAnthony;
-using ChaosCardGenerator;
-using CombatSolver.HotKernel;
-using HarmonyLib;
 using MegaCrit.Sts2.Core.Models;
 
 namespace AutoAnthonyCombatSolverBridge.HotKernel;
@@ -140,16 +136,12 @@ internal static class ChaosInstanceGrowth
     internal static void Install(Harmony harmony)
     {
         // The hot formatter uses this helper for both deployment keys and pile continuations.
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotContinuationStamp), "AppendCardInstanceState"),
-            postfix: new(typeof(ChaosInstanceGrowth), nameof(StampHot)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotImportSupport), nameof(HotImportSupport.FormatLiveChoiceCardKey)),
-            postfix: new(typeof(ChaosInstanceGrowth), nameof(StampLive)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotRootBuilder), "BuildCard"),
-            postfix: new(typeof(ChaosInstanceGrowth), nameof(Import)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotCombatEngine), "HandleModifyDamageMultiplicative"),
-            postfix: new(typeof(ChaosInstanceGrowth), nameof(Hang)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotRules), nameof(HotRules.GetCardVarValue)),
-            postfix: new(typeof(ChaosInstanceGrowth), nameof(AimValue)));
+        var patches = new HotPatchScope.Patches(harmony, typeof(ChaosInstanceGrowth));
+        patches.Add(typeof(HotContinuationStamp), "AppendCardInstanceState", postfix: nameof(StampHot));
+        patches.Add(typeof(HotImportSupport), nameof(HotImportSupport.FormatLiveChoiceCardKey), postfix: nameof(StampLive));
+        patches.Add(typeof(HotRootBuilder), "BuildCard", postfix: nameof(Import));
+        patches.Add(typeof(HotCombatEngine), "HandleModifyDamageMultiplicative", postfix: nameof(Hang));
+        patches.Add(typeof(HotRules), nameof(HotRules.GetCardVarValue), postfix: nameof(AimValue));
     }
 
     private static void StampHot(StringBuilder text, in HotCard card, HotCardDef def)

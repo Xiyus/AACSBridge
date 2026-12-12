@@ -6,10 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
-using AutoAnthony;
 using AutoAnthonyCombatSolverBridge.Bootstrap;
-using ChaosCardGenerator;
-using HarmonyLib;
 
 namespace AutoAnthonyCombatSolverBridge.HotKernel;
 
@@ -23,11 +20,12 @@ internal static class ChaosDispatchRoutes
     private static readonly Type Executor = typeof(ChaosOperationExecutor);
     private static readonly Regex Ordinal = new(@"(>d__|DisplayClass)\d+", RegexOptions.CultureInvariant);
     private static string Normalize(string value) => Ordinal.Replace(value, "$1#");
-    private static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+    internal static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     private static bool Dispatcher(MethodBase m) => m.DeclaringType == Executor &&
         (m.Name.StartsWith("Execute", StringComparison.Ordinal) || m.Name.StartsWith("TryExecute", StringComparison.Ordinal));
-    private static string Name(MemberInfo m) => Normalize(m is Type t ? t.Assembly.GetName().Name + ":" + t :
-        m.DeclaringType?.Assembly.GetName().Name + ":" + m.DeclaringType + "::" + m);
+    private static readonly ConcurrentDictionary<MemberInfo,string> Names = new();
+    private static string Name(MemberInfo member) => Names.GetOrAdd(member, static m => Normalize(m is Type t ?
+        t.Assembly.GetName().Name + ":" + t : m.DeclaringType?.Assembly.GetName().Name + ":" + m.DeclaringType + "::" + m));
 
     internal static bool TryFingerprint(string member, GeneratorOperation op, out string digest)
     {
@@ -56,19 +54,12 @@ internal static class ChaosDispatchRoutes
     // have separate identities, so a read from a different operation cannot be folded.
     private enum Symbol { Null, Machine, Operation, Spec, Card, Index, Generated, Operations, Producers, CommonTask, CommonAwaiter, AwaiterAddress }
     private sealed record Closure(Type Type);
-    private sealed record FieldKey(object Owner, FieldInfo Field);
-    private sealed class Frame
+    private readonly record struct FieldKey(object Owner, FieldInfo Field);
+    private sealed class Frame(Frame? source = null, bool resume = false)
     {
-        internal readonly List<object?> Stack = [];
-        internal readonly Dictionary<int,object> Locals = [];
-        internal readonly Dictionary<FieldKey,object> Fields = [];
-        internal Frame Copy(bool resume = false)
-        {
-            var copy = new Frame();
-            if (!resume) { copy.Stack.AddRange(Stack); foreach (var p in Locals) copy.Locals.Add(p.Key,p.Value); }
-            foreach (var p in Fields) copy.Fields.Add(p.Key,p.Value);
-            return copy;
-        }
+        internal readonly List<object?> Stack = source == null || resume ? [] : new(source.Stack);
+        internal readonly Dictionary<int,object> Locals = source == null || resume ? [] : new(source.Locals);
+        internal readonly Dictionary<FieldKey,object> Fields = source == null ? [] : new(source.Fields);
         internal bool Merge(Frame source)
         {
             if (Stack.Count != source.Stack.Count) throw new InvalidDataException("Invalid IL stack merge");
@@ -79,9 +70,10 @@ internal static class ChaosDispatchRoutes
         }
         private static bool Forget<T>(Dictionary<T,object> map, Dictionary<T,object> source) where T : notnull
         {
-            var lost = map.Where(p => !source.TryGetValue(p.Key,out var other) || !Equals(p.Value,other)).Select(p => p.Key).ToArray();
-            foreach (var key in lost) map.Remove(key);
-            return lost.Length != 0;
+            int before = map.Count;
+            foreach (var (key,value) in map)
+                if (!source.TryGetValue(key,out var other) || !Equals(value,other)) map.Remove(key);
+            return map.Count != before;
         }
         internal object? Pop() { int i = Stack.Count-1; var v = Stack[i]; Stack.RemoveAt(i); return v; }
         internal void Push(object? value) => Stack.Add(value);
@@ -93,6 +85,8 @@ internal static class ChaosDispatchRoutes
     private sealed class Body
     {
         internal readonly List<CodeInstruction> Code;
+        internal readonly string?[] Operands;
+        internal readonly IList<LocalVariableInfo> Locals;
         internal readonly Dictionary<Label,int> Labels = [];
         internal readonly HashSet<int> Starts = [0];
         internal readonly List<Handler> Handlers = [];
@@ -101,7 +95,9 @@ internal static class ChaosDispatchRoutes
             var patches = Harmony.GetPatchInfo(method);
             if (patches?.Prefixes.Count > 0 || patches?.Postfixes.Count > 0 || patches?.Finalizers.Count > 0)
                 throw new InvalidDataException("Opaque patched dispatch");
+            Locals = method.GetMethodBody()!.LocalVariables;
             Code = patches?.Transpilers.Count > 0 ? PatchProcessor.GetCurrentInstructions(method) : PatchProcessor.GetOriginalInstructions(method);
+            Operands = new string?[Code.Count];
             var regions = new Stack<(int Start,int End)>();
             for (int i=0; i<Code.Count; i++)
             {
@@ -136,16 +132,23 @@ internal static class ChaosDispatchRoutes
 
     // A callee which receives other cards or an unknown operation cannot inherit the root's
     // selector assumptions. Include its entire transitive AA implementation, once per process.
-    private static ClosureDigest OpaqueClosure(MethodBase root) => Closures.GetOrAdd(root, key =>
+    private static ClosureDigest OpaqueClosure(MethodBase root) => Closures.GetOrAdd(root, static key => Trace([key], false));
+
+    // Share the parsed IL, never the live patch decision. Only named contract roots
+    // defer dispatcher bodies to the operation-specific control flow proof below.
+    internal static string MethodDigest(MethodInfo[] roots) => Trace(roots, true).Hash;
+
+    private static ClosureDigest Trace(MethodBase[] roots, bool contract)
     {
         var seen = new HashSet<MethodBase>();
-        var pending = new Stack<MethodBase>();
+        var pending = new Stack<MethodBase>(roots);
         var parts = new List<string>();
-        pending.Push(key);
         while (pending.TryPop(out var method))
         {
             if (!seen.Add(method)) continue;
-            var helper = Helpers.GetOrAdd(method, m =>
+            if (contract && Harmony.GetPatchInfo(method)?.Owners.Count > 0 && !ChaosEvokeText.IsOwnLookupPatch(method))
+                throw new InvalidDataException($"Patched opaque dependency {method.DeclaringType}.{method.Name}");
+            var helper = Helpers.GetOrAdd(method, static m =>
             {
                 var calls = new HashSet<MethodBase>();
                 var hash = BehaviorContract.Fingerprint(m, Normalize, called =>
@@ -166,24 +169,32 @@ internal static class ChaosDispatchRoutes
                     foreach (var next in sm.StateMachineType.GetMethods(Declared))
                         if (next.Name is "MoveNext" or "Dispose" || next.Name.EndsWith(".Dispose",StringComparison.Ordinal)) calls.Add(next);
                 }
-                return new(hash,calls.ToArray());
+                return new(Name(m) + "=" + hash,calls.ToArray());
             });
-            parts.Add(Name(method) + "=" + helper.Digest);
-            foreach (var target in helper.Calls) pending.Push(target);
+            parts.Add(helper.Digest);
+            foreach (var target in helper.Calls)
+            {
+                if (contract && target.DeclaringType == Executor && target.Name is "Play" or "ExecuteWithResolvedTarget" or "Execute" or "TryExecuteStructuredCommon" or
+                    "TryExecuteStructuredDamage" or "ExecuteOriginalOperation" or "ExecuteFoolOperation" or "ExecuteIndependent" or
+                    "ExecuteColorlessOperation" or "ExecuteDefectOperation" or "ExecuteNecrobinderOperation" or "ExecuteRegentOperation") continue;
+                pending.Push(target);
+            }
         }
         parts.Sort(StringComparer.Ordinal);
         return new(Hash(string.Join('\n',parts)),seen);
-    });
+    }
 
-    private sealed class Reader(GeneratorOperation operation, bool structuredEntry)
+    private sealed class Reader(GeneratorOperation operation, bool entryOnly)
     {
-        private readonly bool entryOnly = structuredEntry;
+        private readonly bool EntryOnly = entryOnly;
         private readonly HashSet<MethodBase> patched = Harmony.GetAllPatchedMethods()
             .Where(m => m.Module == Executor.Module && Harmony.GetPatchInfo(m)?.Owners.Count > 0 && !ChaosEvokeText.IsOwnLookupPatch(m)).ToHashSet();
         private string Opaque(MethodBase method)
         {
             var closure = OpaqueClosure(method);
-            if (patched.Overlaps(closure.Dependencies)) throw new InvalidDataException("Opaque patched helper " + string.Join(", ", patched.Intersect(closure.Dependencies).Select(m => m.DeclaringType?.Name + "." + m.Name)));
+            foreach (var dependency in patched)
+                if (closure.Dependencies.Contains(dependency))
+                    throw new InvalidDataException($"Opaque patched helper {dependency.DeclaringType?.Name}.{dependency.Name}");
             return closure.Hash;
         }
         private readonly HashSet<MethodBase> active = [];
@@ -216,8 +227,7 @@ internal static class ChaosDispatchRoutes
             private readonly Body body = reader.patched.Contains(method) ? new(method) : Bodies.GetOrAdd(method,m => new(m));
             private readonly Dictionary<(int Pc,int Resume),Frame> input = [];
             private readonly Queue<(int Pc,int Resume)> queue = [];
-            private readonly SortedSet<int> reached = [];
-            private readonly Dictionary<int,SortedSet<int>> edges = [];
+            private readonly HashSet<int> reached = [];
             private readonly HashSet<int> stateConstants = [];
             private readonly Dictionary<int, HashSet<(int Resume,int Target)>> observations = [];
             private readonly HashSet<int> unknownSwitch = [];
@@ -233,14 +243,12 @@ internal static class ChaosDispatchRoutes
             {
                 if (pc < 0 || pc >= body.Code.Count) throw new InvalidDataException("Invalid IL target");
                 var key = (pc,resume);
-                if (!input.TryGetValue(key,out var previous)) input[key] = f.Copy();
+                if (!input.TryGetValue(key,out var previous)) input[key] = new(f);
                 else if (!previous.Merge(f)) return;
                 queue.Enqueue(key);
             }
             private void Edge(int from,int to,int resume,Frame f)
             {
-                if (!edges.TryGetValue(from,out var targets)) edges[from] = targets = [];
-                targets.Add(to);
                 if (!observations.TryGetValue(from,out var seen)) observations[from] = seen = [];
                 seen.Add((resume,to));
                 Enqueue(to,resume,f);
@@ -250,7 +258,7 @@ internal static class ChaosDispatchRoutes
                 Enqueue(0,-1,initial);
                 while (queue.TryDequeue(out var key))
                 {
-                    var frame = input[key].Copy();
+                    var frame = new Frame(input[key]);
                     int resume = key.Resume;
                     for (int i=key.Pc; ; i++)
                     {
@@ -294,7 +302,7 @@ internal static class ChaosDispatchRoutes
                         if (body.Starts.Contains(i+1)) { Enqueue(i+1,resume,frame); break; }
                     }
                 }
-                if (reader.entryOnly && !consumedCommon) throw new InvalidDataException("No validated structured handoff");
+                if (reader.EntryOnly && !consumedCommon) throw new InvalidDataException("No validated structured handoff");
                 return Render();
             }
             private void Step(int pc, CodeInstruction ins, Frame f, ref int resume)
@@ -303,7 +311,7 @@ internal static class ChaosDispatchRoutes
                 if (ins.operand is FieldInfo { IsStatic: true } fieldRead && fieldRead.Module == method.Module &&
                     fieldRead.DeclaringType?.TypeInitializer is { } initialize)
                     CallAt(pc, reader.Opaque(initialize));
-                if (reader.entryOnly && op == OpCodes.Ldsfld && ins.operand is FieldInfo producers &&
+                if (reader.EntryOnly && op == OpCodes.Ldsfld && ins.operand is FieldInfo producers &&
                     producers.DeclaringType == Executor && producers.Name == "SimpleHandDerivativeProducerTemplates" &&
                     producers.FieldType == typeof(HashSet<string>))
                 { f.Push(Symbol.Producers); return; }
@@ -352,7 +360,7 @@ internal static class ChaosDispatchRoutes
                     var args = new object?[target.GetParameters().Length];
                     for (int j=args.Length-1; j>=0; j--) args[j] = f.Pop();
                     var instance = op == OpCodes.Newobj || target.IsStatic ? null : f.Pop();
-                    if (reader.entryOnly && Dispatcher(target))
+                    if (reader.EntryOnly && Dispatcher(target))
                     {
                         // The caller has independently decoded this command and both paths of its successful await.
                         if (target.Name != "TryExecuteStructuredCommon" || target is not MethodInfo { ReturnType: var returnType } ||
@@ -361,7 +369,7 @@ internal static class ChaosDispatchRoutes
                         f.Push(Symbol.CommonTask);
                         return;
                     }
-                    if (reader.entryOnly && Equals(instance,Symbol.AwaiterAddress) && target.DeclaringType == typeof(TaskAwaiter<bool>) &&
+                    if (reader.EntryOnly && Equals(instance,Symbol.AwaiterAddress) && target.DeclaringType == typeof(TaskAwaiter<bool>) &&
                         target.Name == "GetResult") consumedCommon = true;
                     if (target.Module == method.Module)
                     {
@@ -374,7 +382,7 @@ internal static class ChaosDispatchRoutes
                     {
                         if (f.Fields.GetValueOrDefault(new(Symbol.Machine,state)) is not int id || id < 0)
                             throw new InvalidDataException("Unknown async continuation");
-                        Edge(pc,0,id,f.Copy(resume:true));
+                        Edge(pc,0,id,new(f,resume:true));
                     }
                     if (op == OpCodes.Newobj)
                         f.Push(target.DeclaringType?.IsDefined(typeof(CompilerGeneratedAttribute)) == true ? new Closure(target.DeclaringType) : null);
@@ -408,21 +416,23 @@ internal static class ChaosDispatchRoutes
 
             private string Render()
             {
-                var ids = reached.Select((pc,id)=>(pc,id)).ToDictionary(x=>x.pc,x=>x.id);
+                var order = reached.Order().ToArray();
+                var ids = new Dictionary<int,int>(order.Length);
+                for (int i = 0; i < order.Length; i++) ids.Add(order[i], i);
                 var locals = new Dictionary<int,int>();
                 var fields = new Dictionary<FieldInfo,int>();
                 var states = new Dictionary<int,int>();
                 foreach (int pc in stateConstants.Order()) Slot(states,Integer(body.Code[pc])!.Value);
                 int ResumeId(int id) => id < 0 ? id : states.GetValueOrDefault(id,id);
                 var result = new StringBuilder();
-                foreach (int i in reached)
+                foreach (int i in order)
                 {
                     var ins = body.Code[i]; var op = ins.opcode;
                     string item;
                     if (ins.IsStloc() || ins.IsLdloc() || op == OpCodes.Ldloca || op == OpCodes.Ldloca_S)
                     {
                         int n = ins.LocalIndex();
-                        var local = method.GetMethodBody()!.LocalVariables[n];
+                        var local = body.Locals[n];
                         item = (ins.IsStloc()?"store ":op == OpCodes.Ldloca || op == OpCodes.Ldloca_S ? "address " : "load ") +
                             Slot(locals,n) + " " + Name(local.LocalType) + " " + local.IsPinned;
                     }
@@ -430,7 +440,7 @@ internal static class ChaosDispatchRoutes
                         item = stateConstants.Contains(i) ? "resume " + Slot(states,literal) : "int " + literal.ToString(CultureInfo.InvariantCulture);
                     else if (ins.operand is Label or Label[])
                     {
-                        var destinations = edges.GetValueOrDefault(i) ?? [];
+                        var destinations = observations[i].Select(edge => edge.Target).ToHashSet();
                         // Retain order for any unresolved branch or switch: redirecting two real cases must change the digest.
                         var successors = ins.operand is Label l ? new[] {body.Labels[l],i+1} :
                             ((Label[])ins.operand).Select(x=>body.Labels[x]).Append(i+1).ToArray();
@@ -440,15 +450,15 @@ internal static class ChaosDispatchRoutes
                     }
                     else if (ins.operand is FieldInfo field && field.Name.StartsWith("<",StringComparison.Ordinal))
                         item = op.Name + " spill " + Slot(fields,field) + " " + Name(field.FieldType);
-                    else item = op.Name + " " + (ins.operand is MemberInfo mi ? Name(mi) :
+                    else item = body.Operands[i] ??= op.Name + " " + (ins.operand is MemberInfo mi ? Name(mi) :
                         ins.operand is IFormattable fmt ? fmt.ToString(null,CultureInfo.InvariantCulture) : ins.operand?.ToString());
                     result.Append(item.Length).Append(':').Append(item);
                     if (observations.TryGetValue(i,out var seen))
                         foreach (var pair in seen.Select(x=>(Resume:ResumeId(x.Resume),Target:ids[x.Target])).Order())
                             result.Append(" edge ").Append(pair.Resume).Append('>').Append(pair.Target);
                     if (calls.TryGetValue(i,out var dependencies)) result.Append(" callee ").AppendJoin(',',dependencies);
-                    foreach (var h in body.Handlers.Where(h=>i>=h.Start && i<h.End))
-                        result.Append(" handler ").Append(h.Block.blockType).Append(' ').Append(h.Block.catchType).Append(' ').Append(ids[h.Target]);
+                    foreach (var h in body.Handlers)
+                        if (i >= h.Start && i < h.End) result.Append(" handler ").Append(h.Block.blockType).Append(' ').Append(h.Block.catchType).Append(' ').Append(ids[h.Target]);
                     result.Append('\n');
                 }
                 foreach (var h in helpers.Order(StringComparer.Ordinal)) result.Append(h).Append('\n');
@@ -480,7 +490,7 @@ internal static class ChaosDispatchRoutes
         private object? Call(MethodInfo m, object? obj, object?[] args)
         {
             var spec = operation.RuntimeSpec!;
-            if (entryOnly)
+            if (EntryOnly)
             {
                 if (Equals(obj,Symbol.CommonTask) && m.DeclaringType == typeof(Task<bool>) && m.Name == "GetAwaiter")
                     return Symbol.CommonAwaiter;

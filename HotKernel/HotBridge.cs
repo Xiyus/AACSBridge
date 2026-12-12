@@ -1,6 +1,3 @@
-using AutoAnthony;
-using ChaosCardGenerator;
-using HarmonyLib;
 using MegaCrit.Sts2.Core.Logging;
 
 namespace AutoAnthonyCombatSolverBridge.HotKernel;

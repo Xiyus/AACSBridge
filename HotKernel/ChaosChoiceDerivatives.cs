@@ -1,6 +1,3 @@
-using global::AutoAnthony;
-using ChaosCardGenerator;
-using CombatSolver.HotKernel;
 using MegaCrit.Sts2.Core.Models;
 
 namespace AutoAnthonyCombatSolverBridge.HotKernel;

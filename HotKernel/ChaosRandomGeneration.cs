@@ -1,9 +1,5 @@
 using System.Runtime.CompilerServices;
-using AutoAnthony;
-using ChaosCardGenerator;
-using CombatSolver.HotKernel;
 using CombatSolver.HotSearch;
-using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Cards;
 
 namespace AutoAnthonyCombatSolverBridge.HotKernel;
@@ -25,10 +21,9 @@ internal static class ChaosRandomGeneration
 
     internal static void Install(Harmony harmony)
     {
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotCombatEngine), nameof(HotCombatEngine.SetPendingGeneratedChoiceOptions)),
-            postfix: new HarmonyMethod(typeof(ChaosRandomGeneration), nameof(ClearOffer)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotPlanMaterializer), "ShouldUpgradeGeneratedChoiceOptions"),
-            postfix: new HarmonyMethod(typeof(ChaosRandomGeneration), nameof(UpgradeOffer)));
+        var patches = new HotPatchScope.Patches(harmony, typeof(ChaosRandomGeneration));
+        patches.Add(typeof(HotCombatEngine), nameof(HotCombatEngine.SetPendingGeneratedChoiceOptions), postfix: nameof(ClearOffer));
+        patches.Add(typeof(HotPlanMaterializer), "ShouldUpgradeGeneratedChoiceOptions", postfix: nameof(UpgradeOffer));
     }
 
     private static void ClearOffer() => upgradedOffer = null;

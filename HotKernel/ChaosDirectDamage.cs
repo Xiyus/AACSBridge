@@ -1,7 +1,5 @@
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
-using CombatSolver.HotKernel;
-using HarmonyLib;
 
 namespace AutoAnthonyCombatSolverBridge.HotKernel;
 
@@ -17,8 +15,8 @@ internal static partial class ChaosDirect
             AccessTools.DeclaredMethod(typeof(ChaosDirect), nameof(ReturnKillResult)));
         ChaosDirectHistory.Install(harmony);
         ChaosInstanceGrowth.Install(harmony);
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotFoolTarot), nameof(HotFoolTarot.TryDispatchPowerHook)),
-            postfix: new HarmonyMethod(typeof(ChaosDirect), nameof(ApplyArrowAimMultiplier)));
+        new HotPatchScope.Patches(harmony, typeof(ChaosDirect)).Add(
+            typeof(HotFoolTarot), nameof(HotFoolTarot.TryDispatchPowerHook), postfix: nameof(ApplyArrowAimMultiplier));
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

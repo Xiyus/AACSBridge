@@ -1,5 +1,3 @@
-using CombatSolver.HotKernel;
-
 namespace AutoAnthonyCombatSolverBridge.HotKernel;
 
 internal static partial class ChaosDirect

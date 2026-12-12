@@ -1,7 +1,3 @@
-using AutoAnthony;
-using ChaosCardGenerator;
-using CombatSolver.HotKernel;
-using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Cards;
 
 namespace AutoAnthonyCombatSolverBridge.HotKernel;
@@ -22,11 +18,7 @@ internal static class ChaosCombatRules
     internal static bool TryCompile(GeneratorOperation op, out ChaosCombatRule rule)
     {
         rule = default;
-        if (op.Parameters.Keys.Any(k => k != "triggerIndex") || !ChaosOperationCatalog.IsKnown(op) || !ChaosOperationExecutor.RequiresCompositePower(op))
-            return false;
-        // AA indexes ability rules by their runtime variant. RequiresCompositePower above
-        // distinguishes genuine composite rules from other effects with similar operands.
-        var spec = op.RuntimeSpec!;
+        if (op.RuntimeSpec is not { } spec) return false;
         CombatRuleKind? kind = spec.Trigger?.Kind == "vulnerable_enemy_damage_reduction"
             ? CombatRuleKind.VulnerableDefense : spec.Opcode == "combat_rule" ? spec.Variant switch
             {
@@ -41,7 +33,9 @@ internal static class ChaosCombatRules
                 "die_on_unblocked_attack" when op.Template == "CL:DieOnUnblockedAttack" => CombatRuleKind.FatalHit,
                 _ => (CombatRuleKind?)null
             } : null;
-        if (!kind.HasValue || spec.Values.Any(v => v.Source != "fixed")) return false;
+        if (!kind.HasValue || !ChaosOperationExecutor.RequiresCompositePower(op) ||
+            op.Parameters.Keys.Any(k => k != "triggerIndex") || !ChaosOperationCatalog.IsKnown(op) ||
+            spec.Values.Any(v => v.Source != "fixed")) return false;
         rule = new(kind.Value, FixedAmount(op, 0));
         return true;
     }
@@ -230,21 +224,19 @@ internal static class ChaosCombatRules
     private static bool Has(in CombatHotState s, HotRules rules, CombatRuleKind kind)
     {
         for (int i = 0; i < s.PowerCount; i++)
-            if (s.Powers[i].OwnerSlot == 0 && ChaosTurnRules.ProgramFor(in s.Powers[i], rules)?.Rules?.Any(r => r.Kind == kind) == true)
-                return true;
+            if (s.Powers[i].OwnerSlot == 0 && ChaosTurnRules.ProgramFor(in s.Powers[i], rules)?.Rules is { } effects)
+                foreach (var effect in effects)
+                    if (effect.Kind == kind) return true;
         return false;
     }
 
     internal static void Install(Harmony harmony)
     {
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotCombatEngine), "ComputeModifiedDamage"),
-            postfix: new HarmonyMethod(typeof(ChaosCombatRules), nameof(UnpoweredDamage)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotCombatEngine), nameof(HotCombatEngine.HasEffectiveRetainKeyword)),
-            postfix: new HarmonyMethod(typeof(ChaosCombatRules), nameof(ShivRetain)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotCombatEngine), nameof(HotCombatEngine.GetEffectiveEnergyCost)),
-            postfix: new HarmonyMethod(typeof(ChaosCombatRules), nameof(FreeCost)));
-        harmony.Patch(AccessTools.DeclaredMethod(typeof(HotCombatEngine), "RunPlayerTurnEnd"),
-            transpiler: new HarmonyMethod(typeof(ChaosCombatRules), nameof(WrapFlushCheck)));
+        var patches = new HotPatchScope.Patches(harmony, typeof(ChaosCombatRules));
+        patches.Add(typeof(HotCombatEngine), "ComputeModifiedDamage", postfix: nameof(UnpoweredDamage));
+        patches.Add(typeof(HotCombatEngine), nameof(HotCombatEngine.HasEffectiveRetainKeyword), postfix: nameof(ShivRetain));
+        patches.Add(typeof(HotCombatEngine), nameof(HotCombatEngine.GetEffectiveEnergyCost), postfix: nameof(FreeCost));
+        patches.Add(typeof(HotCombatEngine), "RunPlayerTurnEnd", transpiler: nameof(WrapFlushCheck));
     }
 
     private static void FreeCost(in CombatHotState s, in HotCard card, HotRules rules, ref int __result)
@@ -269,8 +261,7 @@ internal static class ChaosCombatRules
             || HotCombatEngine.GetPowerAmountById(in s, rules, targetSlot, HotPowerId.VulnerablePower) <= 0) return;
         for (int i = 0; i < s.PowerCount; i++)
         {
-            var effects = ChaosTurnRules.ProgramFor(in s.Powers[i], rules)?.Rules;
-            if (s.Powers[i].OwnerSlot == 0 && effects != null)
+            if (s.Powers[i].OwnerSlot == 0 && ChaosTurnRules.ProgramFor(in s.Powers[i], rules)?.Rules is { } effects)
                 foreach (var rule in effects)
                     if (rule.Kind == CombatRuleKind.VulnerableBonus) { __result *= 1m + rule.Amount / 100m; break; }
         }

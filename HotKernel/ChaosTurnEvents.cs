@@ -1,6 +1,4 @@
 using System.Runtime.CompilerServices;
-using AutoAnthony;
-using CombatSolver.HotKernel;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Powers;
 
@@ -99,8 +97,10 @@ internal static partial class ChaosTurnRules
             if (idx >= 0) Dispatch(ref s,ref cold,rules,scratch,HotHookMask.None,idx,kind,ref args);
         }
     }
-    private static int Instance(in CombatHotState s, HotRules rules, int key)
+    private static int Instance(in CombatHotState s, HotRules rules, int key, int hint = -1)
     {
+        if ((uint)hint < s.PowerCount && s.Powers[hint].AmountOnTurnStart == key &&
+            IsRegistered(rules.Powers[s.Powers[hint].PowerDefId])) return hint;
         for (int i = 0; i < s.PowerCount; i++)
             if (s.Powers[i].AmountOnTurnStart == key && IsRegistered(rules.Powers[s.Powers[i].PowerDefId])) return i;
         return -1;
@@ -126,39 +126,41 @@ internal static partial class ChaosTurnRules
             return;
         }
         if (signal == null && turn.Rules != null) ChaosCombatRules.Fire(ref s,ref cold,rules,scratch,hook,idx,turn.Rules,ref args);
+        var nodes = Nodes(turn, byPhase: true);
         int identity = original.AmountOnTurnStart;
-        if (scratch.NeedsChoice || (idx = Instance(in s,rules,identity)) < 0) return;
+        if (scratch.NeedsChoice || (turn.Rules != null && (idx = Instance(in s,rules,identity,idx)) < 0)) return;
         if (hook == HotHookMask.AfterCardPlayed && args.ActorSlot == 0 && args.CardUid != 0 && args.PlayIndex == 0 &&
-            turn.Nodes().Any(n => n.Event.Contains("melod",StringComparison.Ordinal)))
+            (args.GainedMelodyMask != 0 || args.AllMelodiesCompletion >= 0))
         {
             for (int m = 0; m < 3 && !scratch.NeedsChoice; m++)
             {
-                if ((args.GainedMelodyMask & rules.Cards[args.CardDefId].MelodyTagMask & (1 << m)) == 0) continue;
-                foreach (string melody in new[] { "melody_gained", m == 0 ? "wah_melody_gained" : m == 1 ? "cho_melody_gained" : "ki_melody_gained" })
-                    foreach (var node in turn.Nodes())
+                if ((args.GainedMelodyMask & (1 << m)) == 0 || (rules.Cards[args.CardDefId].MelodyTagMask & (1 << m)) == 0) continue;
+                string specific = m == 0 ? "wah_melody_gained" : m == 1 ? "cho_melody_gained" : "ki_melody_gained";
+                foreach (string melody in (ReadOnlySpan<string>)["melody_gained", specific])
+                    foreach (var node in nodes)
                         if (node.Event == melody) FireNode(ref s,ref cold,rules,scratch,forms,identity,node,ref args,-1,0,args.CardUid);
             }
-            if (args.AllMelodiesCompletion >= 0 && (idx = Instance(in s,rules,identity)) >= 0)
+            if (args.AllMelodiesCompletion >= 0 && FirstRoot(nodes,"all_melodies_gained") >= 0 && (idx = Instance(in s,rules,identity,idx)) >= 0)
             {
                 int bit = HotFoolState.GetMelodyCompletionBit(args.AllMelodiesCompletion);
                 var paid = Read(in s.Powers[idx], forms);
-                if ((paid.PaidMelodies & bit) == 0 && turn.Nodes().Any(n => n.Event == "all_melodies_gained"))
+                if ((paid.PaidMelodies & bit) == 0)
                 {
                     Save(ref s.Powers[idx], forms, paid with { PaidMelodies = paid.PaidMelodies | bit });
-                    foreach (var node in turn.Nodes())
+                    foreach (var node in nodes)
                         if (node.Event == "all_melodies_gained" && !scratch.NeedsChoice)
                             FireNode(ref s,ref cold,rules,scratch,forms,identity,node,ref args,-1,0,args.CardUid);
                 }
             }
         }
         if (hook == HotHookMask.BeforeSideTurnStart && args.Side == HotCombatSide.Player &&
-            (idx = Instance(in s,rules,identity)) >= 0 && Read(in s.Powers[idx],forms) is { PaidMelodies: not 0 } old)
+            (idx = Instance(in s,rules,identity,idx)) >= 0 && Read(in s.Powers[idx],forms) is { PaidMelodies: not 0 } old)
             Save(ref s.Powers[idx], forms, old with { PaidMelodies = 0 });
-        if (turn.Nodes().Any(n => n.Event == "next_shot_kills") && (idx = Instance(in s,rules,identity)) >= 0)
+        if (FirstRoot(nodes,"next_shot_kills") >= 0 && (idx = Instance(in s,rules,identity,idx)) >= 0)
             NextShot(ref s,ref cold,rules,scratch,forms,turn,idx,identity,signal,hook,ref args);
-        foreach (var node in turn.Nodes().OrderBy(n => PhaseOrder(n.Event)))
+        foreach (var node in nodes)
         {
-            if (scratch.NeedsChoice || HotCombatEngine.IsOverOrEnding(in s) || (idx = Instance(in s,rules,identity)) < 0) return;
+            if (scratch.NeedsChoice || HotCombatEngine.IsOverOrEnding(in s) || (idx = Instance(in s,rules,identity,idx)) < 0) return;
             int previous = Value(Read(in s.Powers[idx],forms).Counters,node.Root);
             if (previous < 0 || node.Event == "next_shot_kills") continue;
             if (node.Event == "turn_start" && !turn.Permanent) continue;
@@ -185,7 +187,7 @@ internal static partial class ChaosTurnRules
                 continue;
             }
             bool limited = node.Event is "stars_spent_threshold" or "energy_spent_threshold" or "cards_played_this_turn_threshold" or "cards_drawn_threshold";
-            if (limited && turn.Nodes().First(n => n.Event == node.Event).Root != node.Root) continue;
+            if (limited && FirstRoot(nodes,node.Event) != node.Root) continue;
             int target = -1, amount = 0, next = previous;
             ushort uid = 0;
             var ordinals = hook == HotHookMask.AfterCardPlayed ? Executions.GetOrCreateValue(scratch).Ordinals : default;
@@ -193,21 +195,26 @@ internal static partial class ChaosTurnRules
             if (next != previous) SetCount(ref s.Powers[idx],forms,node.Root,next);
             for (int i = 0; i < times && !scratch.NeedsChoice && !HotCombatEngine.IsOverOrEnding(in s); i++)
                 FireNode(ref s,ref cold,rules,scratch,forms,identity,node,ref args,target,amount,uid);
-            if (times>0 && node.Event is ("next_attack" or "next_attacks_this_turn") && (idx=Instance(in s,rules,identity))>=0)
+            if (times>0 && node.Event is ("next_attack" or "next_attacks_this_turn") && (idx=Instance(in s,rules,identity,idx))>=0)
             {
                 int remaining=Value(Read(in s.Powers[idx],forms).Counters,node.Root);
                 SetCount(ref s.Powers[idx],forms,node.Root,remaining<=1 ? -1 : remaining-1);
             }
         }
-        if (!scratch.NeedsChoice && (idx = Instance(in s,rules,identity)) >= 0)
+        if (!scratch.NeedsChoice && (idx = Instance(in s,rules,identity,idx)) >= 0)
         {
             var frame = Read(in s.Powers[idx],forms);
-            if (!ChaosCombatRules.Alive(turn.Rules,frame.Rule) && !turn.Nodes().Any(n => Value(frame.Counters,n.Root) >= 0))
-            {
-                HotCombatEngine.RemovePowerAt(ref s,idx);
-                s.ActiveHookMask = HotCombatEngine.RecomputeActiveHookMask(in s,rules);
-            }
+            if (ChaosCombatRules.Alive(turn.Rules,frame.Rule)) return;
+            foreach (var node in nodes)
+                if (Value(frame.Counters,node.Root) >= 0) return;
+            HotCombatEngine.RemovePowerAt(ref s,idx);
+            s.ActiveHookMask = HotCombatEngine.RecomputeActiveHookMask(in s,rules);
         }
+    }
+    private static int FirstRoot(ReadOnlySpan<ChaosTurnProgram> nodes, string kind)
+    {
+        foreach (var node in nodes) if (node.Event == kind) return node.Root;
+        return -1;
     }
     private static bool IsTurnCounter(string kind) => kind is "first_status_drawn_each_turn" or "cards_played_this_turn_threshold"
         or "first_attack_or_skill_each_turn" or "first_zero_cost_attack_played_each_turn" or "first_arrow_dislodged_each_turn" or "all_melodies_gained";
@@ -233,7 +240,7 @@ internal static partial class ChaosTurnRules
         if (frame.ShotUid == 0)
         {
             if (signal == "arrow_shot" && args.CardUid != 0 &&
-                turn.Nodes().Any(n => n.Event == "next_shot_kills" && Value(frame.Counters,n.Root) >= 0))
+                turn.AnyNode(n => n.Event == "next_shot_kills" && Value(frame.Counters,n.Root) >= 0))
                 Save(ref power,forms,frame with { ShotUid = args.CardUid });
             return;
         }
@@ -252,12 +259,12 @@ internal static partial class ChaosTurnRules
                 .Direct?.Steps.Any(op => op.Variant == "unpowered_splash") == true) return;
         }
         var consumed = frame with { ShotUid = 0, ShotAttack = 0 };
-        foreach (var node in turn.Nodes())
+        foreach (var node in Nodes(turn))
             if (node.Event == "next_shot_kills")
                 consumed = consumed with { Counters = Set(consumed.Counters,node.Root,-1) };
         Save(ref power,forms,consumed);
         if (!killed) return;
-        foreach (var node in turn.Nodes())
+        foreach (var node in Nodes(turn))
             if (node.Event == "next_shot_kills" && Value(frame.Counters,node.Root) >= 0 && !scratch.NeedsChoice)
                 FireNode(ref s,ref cold,rules,scratch,forms,identity,node,ref args,args.TargetSlot-3,0,args.CardUid);
     }
