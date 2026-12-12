@@ -78,6 +78,17 @@ internal static class AuxPowerChecks
                 && remaining.Single(p => p.Aux0 == 4).Amount == 1, "matching melody stacks by mask and consumes one matching charge");
             End();
             check(Amount(melody) == 0, "unused custom melody replay expires at turn end");
+            Execute("F:ReplayMelodyCards", 2, melody, 2);
+            Execute("F:ReplayWahCho", 1, melody, 2);
+            End();
+            play.PlayCount = 1;
+            HotCombatEngine.DispatchHooks(ref s, ref cold, rules, scratch, HotHookMask.ModifyCardPlayCount, ref play);
+            check(play.PlayCount == 2 && Amount(melody) == 1,
+                "persistent replay survives turn end independently of same-mask temporary replay");
+            s.Fool.MelodyStarted[0] = s.Fool.MelodyStarted[1] = 1;
+            Execute("F:LoseAllMelodies", 0, 0);
+            check(HotFoolTarot.CountMelodies(in s) == 0 && s.Fool.MelodyResets == 1,
+                "losing melodies resets the held tags and opens a new completion");
         }
         finally { HotPatchScope.Run(h, () => h.UnpatchAll(h.Id)); }
     }

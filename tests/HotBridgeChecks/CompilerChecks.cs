@@ -271,6 +271,30 @@ internal static class CompilerChecks
         melody.Fool.MelodyStarted[2] = 1;
         check(Play(ref melody, melodyRepeat).NextAttackCommandSeq == 2 && melody.Enemies[0].Vital.CurrentHp == 92,
             "Fool repeat counts distinct active melodies and resolves each child independently");
+        // A repeat can scale a damage modifier belonging to another phase, not just its own children.
+        var cadence = RegressionCards.At(GeneratedCharacter.Fool, 17003215, 4);
+        foreach (bool upgraded in new[] { false, true })
+        {
+            var turn = Compile(cadence, upgraded).Turns ?? throw new Exception("Missing end-turn damage");
+            foreach (int melodies in new[] { 0, 1, 2, 3 })
+            {
+                var s = Enemies(100);
+                for (int i = 0; i < melodies; i++) s.Fool.MelodyStarted[i] = 2;
+                var source = s.Cards[0];
+                HotColdSidecar? cold = null;
+                ChaosDirect.ExecuteTriggered(ref s, ref cold, rules, new HotExecScratch(), in source, -1, 0, 0, turn.Payoff!, true);
+                int total = (upgraded ? 8 : 7) * (1 + 2 * melodies);
+                check(s.Enemies[0].Vital.CurrentHp == 100 - total,
+                    $"Fool 17003215/4 upgraded={upgraded} deals {total} at turn end for {melodies} melody types");
+            }
+        }
+        var scaledHits = Number(Atom("M:repeat"), "extra_hits", 2) with
+            { Parameters = new Dictionary<string,int> { ["triggerIndex"] = 1 } };
+        var repeatX = Card(Number(damage, "damage", 4), Atom("F:ForEachEnergyX"), scaledHits) with { Cost = -1 };
+        var repeatState = Enemies(100);
+        repeatState.Cards[0].Flags |= HotCardFlags.CostsX;
+        Play(ref repeatState, Compile(repeatX), spent: 3);
+        check(repeatState.Enemies[0].Vital.CurrentHp == 72, "an immediate modifier repeats twice per paid X, even after damage");
         var shot = Compile(Card(Number(damage, "damage", 6), Atom("F:ShootArrow")) with
             { Type = GeneratedCardType.Attack, Tags = [CardTag.Shoot] });
         var quiver = Enemies(100);
@@ -335,12 +359,8 @@ internal static class CompilerChecks
         Play(ref raised, summonX, spent: 3);
         check(raised.Osty.MaxHp == 12 && raised.Osty.CurrentHp == 12, "Necrobinder X summon resolves separately for each unit of paid energy");
 
-        static GeneratedCard GeneratedAt(int seed, int index, GeneratedCharacter character = GeneratedCharacter.Defect)
-        {
-            var generator = new RandomCardGenerator(character, seed);
-            for (int i = 0; i < index; i++) generator.Generate();
-            return generator.Generate();
-        }
+        static GeneratedCard GeneratedAt(int seed, int index, GeneratedCharacter character = GeneratedCharacter.Defect) =>
+            RegressionCards.At(character, seed, index);
         var xGrowth = GeneratedAt(615, 63);
         var grown = Enemies(100);
         grown.Cards[0].Flags = HotCardFlags.CostsX;

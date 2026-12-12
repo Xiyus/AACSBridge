@@ -159,7 +159,7 @@ internal static partial class ChaosTurnRules
             HotCombatSide? expires = trigger.Lifetime is not ("this_turn" or "this_turn_once") ? null :
                 trigger.Kind is "attack_received" or "vulnerable_enemy_damage_reduction" ? HotCombatSide.Enemy : HotCombatSide.Player;
             bool copiesSource = body.Any(child => ChaosChoices.CopiesSource(ops[child]));
-            var node = new ChaosTurnProgram(hook ?? 0, trigger.Kind is "next_turn_start" or "turns_elapsed" or "next_non_minion_enemy_death_this_turn",
+            var node = new ChaosTurnProgram(hook ?? 0, trigger.Kind is "next_turn_start" or "turns_elapsed" or "next_non_minion_enemy_death_this_turn" or "next_shot_kills",
                 trigger.Kind, i, expires, capturedX || copiesSource && card.Cost==-1, Math.Max(trigger.Kind == "energy_cost_at_least_card_played" ? 0 : 1,
                     (threshold?.BaseValue ?? 1) + (threshold?.Offset ?? 0)),
                 payout, body.Any(child => ops[child].Parameters.GetValueOrDefault("triggerIndex",-1) == i &&
@@ -269,14 +269,17 @@ internal static partial class ChaosTurnRules
                     if(owner>=0 && CardEffectRules.IsNextAttackGrantTrigger(ops[owner])) continue;
                     branch.Remove(i);
                     if(prefix>=0) branch.Remove(prefix);
+                    if (owner >= 0 && ChaosDirect.IsModifierRepeat(ops[owner]) &&
+                        !branch.Any(j => ops[j].Parameters.GetValueOrDefault("triggerIndex", -1) == owner))
+                        branch.Remove(owner);
                     continue;
                 }
                 if(!branch.Contains(i)) branch.Add(i);
                 if(prefix>=0 && !branch.Contains(prefix)) branch.Add(prefix);
-                // Immediate conditions are read from the original definition when evaluating
-                // a modifier, even if the attack fires in a different execution phase.
+                // Keep the modifier's gate or live repeat count with the damage it modifies.
                 for(int parent=op.Parameters.GetValueOrDefault("triggerIndex",-1);
-                    parent>=0 && ops[parent].RuntimeSpec?.Condition!=null;parent=ops[parent].Parameters.GetValueOrDefault("triggerIndex",-1))
+                    parent>=0 && (ops[parent].RuntimeSpec?.Condition!=null || ChaosDirect.IsModifierRepeat(ops[parent]));
+                    parent=ops[parent].Parameters.GetValueOrDefault("triggerIndex",-1))
                     if(!branch.Contains(parent)) branch.Add(parent);
                 branch.Sort();
             }

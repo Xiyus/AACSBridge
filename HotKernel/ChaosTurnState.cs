@@ -12,7 +12,8 @@ internal static partial class ChaosTurnRules
     // Snapshot IDs are local to one frozen definition. Search siblings share immutable values;
     // each HotPower carries its own ID, never a mutable per-instance object.
     private sealed record Frame(string Counters = "", string Uses = "", short X = 0, int TargetId = -1, int Rule = 0,
-        int Activation = -1, int StarX = 0, string Growth = "", int Snapshot = 0, int? SpecialXOverride = null);
+        int Activation = -1, int StarX = 0, string Growth = "", int Snapshot = 0, int? SpecialXOverride = null,
+        int PaidMelodies = 0, ushort ShotUid = 0, int ShotAttack = 0);
 
     private static int Value(string values, int root) => (uint)root >= values.Length ? 0 : values[root] == char.MaxValue ? -1 : values[root];
     private static string Set(string values, int root, int value)
@@ -164,11 +165,12 @@ internal static partial class ChaosTurnRules
         {
             int v = node.Event switch {
                 "turns_elapsed" or "next_turns_start" or "next_attack" or "next_attacks_this_turn" => node.Threshold,
-                "all_melodies_gained" when HotFoolTarot.CountMelodies(in s) == 3 => 1,
                 _ => 0
             };
             initial = initial with { Counters = Set(initial.Counters,node.Root,v) };
         }
+        if (HotFoolTarot.CountMelodies(in s) == 3 && turn.Nodes().Any(n => n.Event == "all_melodies_gained"))
+            initial = initial with { PaidMelodies = HotFoolState.GetMelodyCompletionBit(s.Fool.MelodyResets) };
         ushort powerId=f.Id(initial.Activation);
         if (HotCombatEngine.ApplyPower(ref s, ref cold, rules, scratch, 0, 0, powerId, 1, isCardSource: true) == 0) return;
         for (int i = s.PowerCount - 1; i >= 0; i--)
@@ -256,6 +258,9 @@ internal static partial class ChaosTurnRules
         if (p.SpecialXValue != (root.Definition!.HasStarCostX ? frame.StarX : frame.X) &&
             WithChildren(turn).Any(n => n.Rules?.Any(r => r.ReplayUsesX) == true))
             frame = frame with { SpecialXOverride = p.SpecialXValue };
+        if (turn.Nodes().Any(n => n.Event == "all_melodies_gained"))
+            frame = frame with { PaidMelodies = p.PaidFoolMelodyCompletions.Aggregate(0,
+                (bits, reset) => bits | HotFoolState.GetMelodyCompletionBit(reset)) };
         var growth=p.RollingDamageGrowth;
         for(int i=0;i<growth.Length;i+=2) frame=frame with { Growth=WithGrowth(frame.Growth,growth[i],growth[i+1]) };
         var legacy=p.LegacyRollingGrowth();
@@ -271,12 +276,11 @@ internal static partial class ChaosTurnRules
                 "first_attack_or_skill_each_turn" => p.FirstAttackOrSkillAvailable ? 0 : 1,
                 "first_zero_cost_attack_played_each_turn" => p.ZeroCostAttackReturnAvailable ? 0 : 1,
                 "first_arrow_dislodged_each_turn" => p.FoolFirstArrowDislodged ? 1 : 0,
-                "all_melodies_gained" => p.FoolAllMelodiesTriggered ? 1 : 0,
                 "turns_elapsed" => p.DelayedTurns == 0 ? -1 : p.DelayedTurns,
                 "next_attack" or "next_attacks_this_turn" => p.NextAttackTriggerAvailable ? p.NextAttackTriggersRemaining : -1,
                 "next_turns_start" => p.RemainingTurnTriggers == 0 ? -1 : p.RemainingTurnTriggers,
                 "next_turn_start" when !p.WaitForNextTurn => -1,
-                "next_non_minion_enemy_death_this_turn" when p.ConsumedFoolDeathTriggers.Contains(node.Root) => -1,
+                "next_non_minion_enemy_death_this_turn" or "next_shot_kills" when p.ConsumedFoolDeathTriggers.Contains(node.Root) => -1,
                 _ => 0
             };
             if (node.ExpiresAfter == HotCombatSide.Player && p.OwnerTurnEffectsExpired ||
@@ -323,6 +327,8 @@ internal static partial class ChaosTurnRules
             text.Append("AA(").Append(rules.Cards[power.Aux0].Entry).Append('/').Append(power.Aux1 & 1);
             if (power.AuxCardUid != 0) text.Append("/src").Append(HotCombatEngine.FindCardIndexByUidAnyPile(in state,power.AuxCardUid));
             if (frame.TargetId >= 0) text.Append("/target").Append(frame.TargetId);
+            if (frame.PaidMelodies != 0) text.Append("/melodies").Append(frame.PaidMelodies);
+            if (frame.ShotUid != 0) text.Append("/shot").Append(frame.ShotUid).Append('/').Append(frame.ShotAttack);
             if (frame.Rule != 0) text.Append("/rule").Append(frame.Rule);
             if (frame.Snapshot!=0) text.Append(CardSnapshotStamp(rules.Cards[power.Aux0],frame.Snapshot));
             if (frame.Activation>=0) text.Append("/arm").Append(frame.Activation);

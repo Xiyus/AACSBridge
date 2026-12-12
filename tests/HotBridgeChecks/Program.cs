@@ -58,7 +58,7 @@ void Check(bool ok, string label)
     count++;
     Console.WriteLine($"PASS {label}");
 }
-var groups = new[] { "CompilerChecks", "ImportChecks", "FormAndTurnChecks", "ProxyChecks", "ChoiceChecks", "ChoiceExtendedChecks", "AuxPowerChecks", "PassiveChecks", "BackendChecks", "PrimitiveRouteChecks", "CallbackRouteChecks", "DispatchRouteChecks", "PatchScopeChecks" };
+var groups = new[] { "CompilerChecks", "ImportChecks", "FormAndTurnChecks", "ProxyChecks", "ChoiceChecks", "ChoiceExtendedChecks", "AuxPowerChecks", "FoolEventChecks", "PassiveChecks", "BackendChecks", "PrimitiveRouteChecks", "CallbackRouteChecks", "DispatchRouteChecks", "PatchScopeChecks" };
 if (Array.IndexOf(args, "--group") is int groupIndex && groupIndex >= 0)
 {
     var selected = args.ElementAtOrDefault(groupIndex + 1);

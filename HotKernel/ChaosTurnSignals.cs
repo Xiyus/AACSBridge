@@ -72,20 +72,20 @@ internal static partial class ChaosTurnRules
         Signal(ref s, ref cold, rules, scratch, "stars_spent_or_gained", ref args);
     }
 
-    private static void ArrowShot(ref CombatHotState s, ref HotColdSidecar? cold, HotRules rules, HotExecScratch scratch, ushort sourceCardDefId, int __result)
+    private static void ArrowShot(ref CombatHotState s, ref HotColdSidecar? cold, HotRules rules, HotExecScratch scratch, ushort sourceCardDefId, ushort sourceCardUid, int __result)
     {
         if (__result >= 0 && !scratch.NeedsChoice)
-            SignalArrow(ref s, ref cold, rules, scratch, sourceCardDefId, -1, "arrow_shot");
+            SignalArrow(ref s, ref cold, rules, scratch, sourceCardDefId, -1, "arrow_shot", sourceCardUid);
     }
 
     private static void SignalArrow(ref CombatHotState s, ref HotColdSidecar? cold, HotRules rules, HotExecScratch scratch,
-        ushort def, int enemy, string kind)
+        ushort def, int enemy, string kind, ushort sourceUid = 0)
     {
-        int idx = -1;
-        if (def != 0)
+        int idx = sourceUid == 0 ? -1 : HotCombatEngine.FindCardIndexByUidAnyPile(in s,sourceUid);
+        if (sourceUid == 0 && def != 0)
             for (int i = s.TotalCardCount - 1; i >= s.PlayStart; i--)
                 if (s.Cards[i].CardDefId == def) { idx = i; break; }
-        var args = new HotHookArgs { CardIdx = idx, CardUid = idx >= 0 ? s.Cards[idx].CardUid : (ushort)0,
+        var args = new HotHookArgs { CardIdx = idx, CardUid = idx >= 0 ? s.Cards[idx].CardUid : sourceUid,
             CardDefId = def, ActorSlot = 0, TargetSlot = enemy >= 0 ? (byte)(3 + enemy) : byte.MaxValue };
         Signal(ref s, ref cold, rules, scratch, kind, ref args);
     }
@@ -98,8 +98,8 @@ internal static partial class ChaosTurnRules
     {
         HotFoolTarot.FireAfterArrowDislodged(ref s, ref cold, rules, scratch, sourceCardDefId, sourceUpgradeLevel);
         if (scratch.NeedsChoice) return;
-        SignalArrow(ref s, ref cold, rules, scratch, sourceCardDefId, enemy, "first_arrow_dislodged_each_turn");
-        if (!scratch.NeedsChoice) SignalArrow(ref s, ref cold, rules, scratch, sourceCardDefId, enemy, "arrow_dislodged");
+        SignalArrow(ref s, ref cold, rules, scratch, sourceCardDefId, enemy, "arrow_dislodged");
+        if (!scratch.NeedsChoice) SignalArrow(ref s, ref cold, rules, scratch, sourceCardDefId, enemy, "first_arrow_dislodged_each_turn");
     }
 
     private static void AfterImpale(ref CombatHotState s, ref HotColdSidecar? cold, HotRules rules, HotExecScratch scratch, int enemy)

@@ -70,16 +70,17 @@ internal static class ChaosAuxPowers
         {
             case "D:GainTemporaryFocus": custom = Kind.PositiveFocus; power = HotPowerId.FocusPower; break;
             case "D:LoseTemporaryFocus": custom = Kind.NegativeFocus; power = HotPowerId.FocusPower; break;
-            case "F:ReplayWahCho" or "F:MelodyReplay":
+            case "F:ReplayMelodyCards" or "F:MelodyReplay" or "F:ReplayWahCho":
                 mask = FoolMelodySubset.Mask(op);
-                if (mask is < 1 or > 7 or 3 || !ChaosCallbackRoutes.AcceptsAuxiliary(Kind.Melody)) return false;
+                if (mask is < 1 or > 7 || !ChaosCallbackRoutes.AcceptsAuxiliary(Kind.Melody)) return false;
                 custom = Kind.Melody; power = HotPowerId.None; break;
+            case "F:LoseAllMelodies": power = HotPowerId.None; break;
             case "NCR:IncreaseAllCardCostsThisTurn": power = HotPowerId.None; break;
             case "NCR:ApplyPower_SicEmPower": power = HotPowerId.SicEmPower; break;
             case "I:AddCardReward": power = HotPowerId.TheHuntPower; break;
             default: return false;
         }
-        if (op.Template != "I:AddCardReward")
+        if (op.Template is not ("I:AddCardReward" or "F:LoseAllMelodies"))
         {
             var value = spec.Values.FirstOrDefault(v => v.Id == "amount");
             if (value == null || (long)value.BaseValue + value.Offset is < 0 or > short.MaxValue) return false;
@@ -100,6 +101,9 @@ internal static class ChaosAuxPowers
         ushort id = (ushort)op.Native.Arg0;
         switch (op.Variant)
         {
+            case "F:LoseAllMelodies":
+                HotFoolTarot.LoseAllMelodies(ref s);
+                return;
             case "NCR:IncreaseAllCardCostsThisTurn":
                 for (int i = 0; i < s.HandCount; i++)
                     HotCostModifiers.AddEnergyModifierExact(ref s.Cards[i], ref cold, checked((short)amount), false, 2, false);
@@ -113,16 +117,21 @@ internal static class ChaosAuxPowers
                     op.Variant == "D:GainTemporaryFocus" ? delta : -delta);
                 HotCombatEngine.ApplyPowerRaw(ref s, ref cold, rules, scratch, 0, 0, id, delta, false, true);
                 return;
-            case "F:ReplayWahCho" or "F:MelodyReplay":
+            case "F:ReplayMelodyCards" or "F:MelodyReplay" or "F:ReplayWahCho":
                 if (amount <= 0) return;
+                int persistent = op.Variant == "F:ReplayMelodyCards" ? 1 : 0;
                 for (int i = 0; i < s.PowerCount; i++)
-                    if (s.Powers[i].PowerDefId == id && s.Powers[i].OwnerSlot == 0 && s.Powers[i].Aux0 == op.Native.Flags)
+                    if (s.Powers[i].Aux1 == persistent && s.Powers[i].PowerDefId == id && s.Powers[i].OwnerSlot == 0 && s.Powers[i].Aux0 == op.Native.Flags)
                     {
                         s.Powers[i].Amount = (int)Math.Min(999999999L, (long)s.Powers[i].Amount + amount);
                         return;
                     }
                 int index = HotCombatEngine.AddPowerInstance(ref s, rules, 0, 0, id, amount, op.Native.Flags);
-                if (index >= 0) s.Powers[index].TargetSlot = byte.MaxValue;
+                if (index >= 0)
+                {
+                    s.Powers[index].TargetSlot = byte.MaxValue;
+                    s.Powers[index].Aux1 = persistent;
+                }
                 return;
             case "NCR:ApplyPower_SicEmPower":
                 if (HotCombatEngine.IsValidEnemyTarget(in s, target))
@@ -156,6 +165,7 @@ internal static class ChaosAuxPowers
             ApplierSlot = power.Applier != null ? creatureToOwnerSlot.GetValueOrDefault(power.Applier, byte.MaxValue) : byte.MaxValue,
             TargetSlot = power.Target != null ? creatureToOwnerSlot.GetValueOrDefault(power.Target, byte.MaxValue) : byte.MaxValue,
             Aux0 = power is ChaosMelodyReplayPower melody ? melody.Mask : 0,
+            Aux1 = power is ChaosMelodyReplayPower { ThisTurn: false } ? 1 : 0,
             Flags = kind == Kind.Melody ? HotPowerFlags.Instanced : 0 };
         return false;
     }
@@ -167,6 +177,7 @@ internal static class ChaosAuxPowers
         var p = s.Powers[powerIdx];
         if (hook == HotHookMask.AfterTurnEnd && args.Side == HotCombatSide.Player)
         {
+            if (model.Kind == Kind.Melody && p.Aux1 != 0) return false;
             HotCombatEngine.RemovePowerAt(ref s, powerIdx);
             s.ActiveHookMask = HotCombatEngine.RecomputeActiveHookMask(in s, rules);
             if (model.Kind != Kind.Melody)
@@ -188,7 +199,7 @@ internal static class ChaosAuxPowers
         {
             var p = state.Powers[i];
             if (p.OwnerSlot == ownerSlot && Models.TryGetValue(rules.Powers[p.PowerDefId], out var model) && model.Kind == Kind.Melody)
-                text.Append("/aa-melody=").Append(p.Aux0);
+                text.Append("/aa-melody=").Append(p.Aux0).Append('/').Append(p.Aux1);
         }
     }
 }

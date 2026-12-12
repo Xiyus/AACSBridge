@@ -13,11 +13,8 @@ internal static class ScheduledRuleChecks
         check(ChaosCombatRules.TryCompile(fatal, out var fatalRule) && fatalRule.Kind == CombatRuleKind.FatalHit &&
             !ChaosCombatRules.TryCompile(fatal with { Template = "Unknown:FatalHit" }, out _),
             "the native unblocked-attack death hook stays bound to the source template it actually checks");
-        GeneratedCard Sample(GeneratedCharacter character, int seed, int index)
-        {
-            var gen = new RandomCardGenerator(character, seed);
-            return Enumerable.Range(0, index + 1).Select(_ => gen.Generate()).ToArray()[index];
-        }
+        static GeneratedCard Sample(GeneratedCharacter character, int seed, int index) =>
+            RegressionCards.At(character, seed, index);
         ushort Install(GeneratedCard card)
         {
             if (!ChaosHotCompiler.TryCompile(card, false, out var basic, out var why) || basic.Turns == null ||

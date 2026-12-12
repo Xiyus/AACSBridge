@@ -19,12 +19,10 @@ internal static class EvokeTextChecks
 
     private static void CheckRendering(Action<bool, string> check)
     {
-        var generator = new RandomCardGenerator(GeneratedCharacter.Defect, 1887665008);
-        for (var i = 0; i < 47; i++) generator.Generate();
-        var card = generator.Generate();
-        check(card.Upgrade!.UpgradedEnglishDescription.Contains("Orbs X+3 times.", StringComparison.Ordinal),
-            "Defect seed 1887665008 slot 47 generates its actual upgraded X+3 Evoke count");
-        check(card.EnglishDescription.Contains("Orbs X times.", StringComparison.Ordinal),
+        var card = RegressionCards.At(GeneratedCharacter.Defect, 1887665008, 47);
+        check(EnglishCardDescriptionRenderer.Render(CardUpgradeGenerator.GetUpgradedOperations(card)).Contains("Orbs X+3 times.", StringComparison.Ordinal),
+            "recorded Defect seed 1887665008 slot 47 retains its upgraded X+3 Evoke count");
+        check(EnglishCardDescriptionRenderer.Render(card.Operations).Contains("Orbs X times.", StringComparison.Ordinal),
             "the original Evoke card prints its variable count on the Fatal payoff");
 
         var evoke = card.Operations.Single(operation => operation.Template == "D:EvokeAllTwice");
@@ -33,7 +31,7 @@ internal static class EvokeTextChecks
         foreach (var (count, expected) in new (string, string)[]
         {
             ("0", "Evoke all Orbs 0 times."), ("1", "Evoke all Orbs 1 time."),
-            ("2", "Evoke all Orbs twice."), ("7", "Evoke all Orbs 7 times."),
+            ("2", "Evoke all Orbs 2 times."), ("7", "Evoke all Orbs 7 times."),
             ("X", "Evoke all Orbs X times."), ("X+1", "Evoke all Orbs X+1 times."),
             ("X+2", "Evoke all Orbs X+2 times."), ("X+4", "Evoke all Orbs X+4 times."),
             ("X+12", "Evoke all Orbs X+12 times.")

@@ -232,7 +232,7 @@ internal static partial class ChaosChoices
             ("NCR:AddRetainToSelectedHandCard", _) when bound =>
                 new(ChaosChoiceEffect.Retain, Filter: filter == ChaosFilter.Attack ? filter : ChaosFilter.WithoutRetain),
             ("NCR:AddVoidToSelectedHandCard", _) when bound =>
-                new(ChaosChoiceEffect.Ethereal, Filter: filter == ChaosFilter.Attack ? filter : ChaosFilter.WithoutEthereal),
+                new(ChaosChoiceEffect.Ethereal, ChaosOperationExecutor.SelectionCountForEffect(op, amount), Filter: filter == ChaosFilter.Attack ? filter : ChaosFilter.WithoutEthereal),
             ("CL:DrawToFullHand", _) => new(ChaosChoiceEffect.DrawToFull),
             ("D:ChannelLightning" or "D:ChannelFrost" or "D:ChannelDark" or "D:ChannelPlasma" or "D:ChannelGlass" or "D:ChannelRandom", _) =>
                 new(ChaosChoiceEffect.Channel, amount, Orb: OrbKind(OrbSlotCatalog.ResolveOutput(op.OrbOutputId, op.Template)!.Id)),

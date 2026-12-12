@@ -11,15 +11,13 @@ internal static class PassiveChecks
     internal static void Run(Action<bool, string> check)
     {
         // Actual generator output includes dependencies inserted after the catalog atom was chosen.
-        var regent = new RandomCardGenerator(GeneratedCharacter.Regent, 614);
-        var cards = Enumerable.Range(0, 56).Select(_ => regent.Generate()).ToArray();
+        var cards = RegressionCards.Pool(GeneratedCharacter.Regent, 614);
         check(ChaosHotCompiler.IsManualOnly(cards[6]), "the generated Regent hand selector can stay in a captured pile");
         var selector = cards[6].Operations[0];
         var malformed = selector with { RuntimeSpec = selector.RuntimeSpec! with { Flags = ["foreign_selector"] } };
         check(!ChaosHotCompiler.IsManualOnly(cards[6] with { Operations = [malformed, .. cards[6].Operations.Skip(1)] }),
             "a foreign selector flag cannot use the generated hand-selection path");
-        var ironclad = new RandomCardGenerator(GeneratedCharacter.Ironclad, 614);
-        var iron = Enumerable.Range(0, 31).Select(_ => ironclad.Generate()).ToArray();
+        var iron = RegressionCards.Pool(GeneratedCharacter.Ironclad, 614);
         check(ChaosHotCompiler.IsManualOnly(iron[0]), "Vulnerable damage rules are dormant until their host arms the power");
         var owner = new Harmony("AutoAnthonyCombatSolverBridge.Tests.Passives");
         try
@@ -47,10 +45,8 @@ internal static class PassiveChecks
         check(ChaosHotCompiler.TryCompile(slot7, false, out var normal, out _), "the rejected one-cost three-Block Ironclad skill has an executable body");
         var slotDef = ChaosHotImport.MakeDefinition(1, 1, "CHAOS_CARD007", HotCardDomain.Ironclad, CardType.Skill,
             CardRarity.Common, TargetType.None, null, normal, normal, 0, null);
-        var fool = new RandomCardGenerator(GeneratedCharacter.Fool, 614);
-        var foolCards = Enumerable.Range(0, 39).Select(_ => fool.Generate()).ToArray();
-        var necro = new RandomCardGenerator(GeneratedCharacter.Necrobinder, 614);
-        var necroCards = Enumerable.Range(0, 21).Select(_ => necro.Generate()).ToArray();
+        var foolCards = RegressionCards.Pool(GeneratedCharacter.Fool, 614);
+        var necroCards = RegressionCards.Pool(GeneratedCharacter.Necrobinder, 614);
         var defect = new RandomCardGenerator(GeneratedCharacter.Defect, 614);
         var statusDiscount = Enumerable.Range(0, 4).Select(_ => defect.Generate()).ToArray()[3];
         HotCardDef[] defs = [Def(0), slotDef, Def(2, CardType.Attack), Def(3), Def(4), Def(5), Def(6), Def(7),
@@ -83,8 +79,7 @@ internal static class PassiveChecks
         ChaosPassiveRules.Capture(defs[12], statusDiscount);
         ChaosPassiveRules.Capture(defs[14], regent[3]);
         ChaosPassiveRules.Capture(defs[15], regent[9]);
-        var xGenerator = new RandomCardGenerator(GeneratedCharacter.Regent,86);
-        var drawnX = Enumerable.Range(0,62).Select(_ => xGenerator.Generate()).ToArray()[61];
+        var drawnX = RegressionCards.At(GeneratedCharacter.Regent, 86, 61);
         ChaosPassiveRules.Capture(defs[21],drawnX);
         ChaosInstanceGrowth.Capture(defs[21],drawnX);
         var state = new CombatHotState { Player = new() { CurrentHp = 30, MaxHp = 30, Flags = HotCreatureFlags.Alive },

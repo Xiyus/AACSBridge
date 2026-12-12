@@ -85,11 +85,12 @@ internal static partial class ChaosDirect
             if (step == null) return null;
             if (step.Kind != DirectKind.Modifier) continue;
             int parent = modifier.Parameters.GetValueOrDefault("triggerIndex", -1);
-            if (parent >= 0 && ops[parent].Scope == OperationScope.ConditionalTrigger && ops[parent].RuntimeSpec?.Condition != null)
+            if (parent >= 0 && ops[parent].Scope == OperationScope.ConditionalTrigger &&
+                (ops[parent].RuntimeSpec?.Condition != null || IsModifierRepeat(ops[parent])))
             {
-                var condition = CompileStep(card, ops, parent, null);
-                if (condition?.Kind != DirectKind.Condition) return null;
-                steps[parent] = condition;
+                var gate = CompileStep(card, ops, parent, null);
+                if (gate?.Kind is not (DirectKind.Condition or DirectKind.Repeat)) return null;
+                steps[parent] = gate;
                 step = step with { Parent = parent };
             }
             if (i > 0 && CardEffectRules.IsMultiplicativeDependencyPrefix(ops[i - 1]) &&
@@ -121,7 +122,7 @@ internal static partial class ChaosDirect
         }
         damage = checked(preview.Amount.Resolve(energy,stars) + ChaosInstanceGrowth.Damage(def,in card) + ChaosInstanceGrowth.Operation(def,in card,preview.DamageIndex));
         int hits = 1;
-        ModifyDamage(in s, rules, in card, preview.Plan, preview.DamageIndex, -1, false, false, energy, stars, 0, ref damage, ref hits,
+        ModifyDamage(in s, rules, in card, default, preview.Plan, preview.DamageIndex, -1, false, false, energy, stars, 0, ref damage, ref hits,
             firstPlay:(card.Flags & HotCardFlags.FetchPlayedThisTurn) == 0);
         return true;
     }

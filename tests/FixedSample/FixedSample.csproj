@@ -16,5 +16,6 @@
     <PackageReference Include="Krafs.Publicizer" Version="2.3.0" PrivateAssets="All" />
     <Publicize Include="AutoAnthony" IncludeVirtualMembers="false" IncludeCompilerGeneratedMembers="false" />
     <Publicize Include="CombatSolver" IncludeVirtualMembers="false" IncludeCompilerGeneratedMembers="false" />
+    <DoNotPublicize Include="CombatSolver:System.Runtime.CompilerServices.IgnoresAccessChecksToAttribute" />
   </ItemGroup>
 </Project>

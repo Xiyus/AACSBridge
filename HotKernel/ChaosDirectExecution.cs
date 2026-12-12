@@ -99,15 +99,12 @@ internal static partial class ChaosDirect
             {
                 repeatIndex = i;
                 repeatEnd = op.Anchor;
-                remaining = op.Variant switch
+                remaining = ModifierRepeatCount(in s, rules, in resolved, i, op, energyX, starX) ?? op.Variant switch
                 {
                     "C:forEach" or "C:forEachExhaustedCard" => resolved.Exhausted,
                     "C:forEachExhaustedNonAttack" => resolved.ExhaustedNonAttacks,
                     "D:ForEachExhaustedStatus" => resolved.ExhaustedStatuses,
                     "C:forEachDiscarded" => resolved.Discarded,
-                    "F:ForEachMelody" => HotCombatEngine.CountMelodiesPlayedThisTurn(in s),
-                    "F:ForEachEnergyX" => op.Amount.Resolve(energyX, starX),
-                    "F:ForEachSadnessExhausted" => resolved.SadnessFromLastExhaust(i, op.Parent, in s, rules),
                     _ => Math.Max(0, s.Counters[(int)HotCounterSlot.EnergySpentThisTurn] - Math.Max(0, energySpent))
                         / Math.Max(1, op.Amount.Value)
                 };
@@ -188,8 +185,7 @@ internal static partial class ChaosDirect
                         case HotCardOpKind.Draw:
                             if (plan.ReadDraws)
                             {
-                                DrawWithTypes(ref s, ref cold, rules, scratch, amount, op.FromHandDraw, out var includedSkill);
-                                resolved.LastDrawIncludedSkill = includedSkill != 0;
+                                resolved.LastDrawIncludedSkill = DrewSkill(ref s, ref cold, rules, scratch, amount, op.FromHandDraw);
                             }
                             else HotCombatEngine.DrawCards(ref s, ref cold, rules, scratch, amount, op.FromHandDraw);
                             break;
@@ -217,7 +213,7 @@ internal static partial class ChaosDirect
                     amount = checked(amount + ChaosInstanceGrowth.Damage(def,in card) + (powerIdentity > 0
                         ? ChaosTurnRules.RollingDamage(in s, rules,powerIdentity,damageIndex)
                         : ChaosInstanceGrowth.Operation(def,in card,damageIndex)));
-                    ModifyDamage(in s, rules, in countedCard, plan, i, target, wasImpaled, attackKilled, energyX, starX, priorHits, ref amount, ref hits,
+                    ModifyDamage(in s, rules, in countedCard, in resolved, plan, i, target, wasImpaled, attackKilled, energyX, starX, priorHits, ref amount, ref hits,
                         resolved.LastDrawIncludedSkill, (card.Flags & HotCardFlags.FetchPlayedThisTurn) == 0, shotArrow);
                     if (HotCombatEngine.IsOverOrEnding(in s)) break;
                     if (op.Target is DirectTarget.Arrow or DirectTarget.LowestArrow)
@@ -533,7 +529,18 @@ internal static partial class ChaosDirect
         }
     }
 
-    private static void ModifyDamage(in CombatHotState s, HotRules rules, in HotCard card, ChaosDirectPlan plan, int damageIndex, int target,
+    // The game queries this count while resolving damage, even when the repeat marker comes later.
+    private static int? ModifierRepeatCount(in CombatHotState s, HotRules rules, in ChaosResolutionCards resolved,
+        int index, ChaosDirectStep step, int energyX, int starX) => step.Variant switch
+    {
+        "F:ForEachMelody" => HotFoolTarot.CountMelodies(in s),
+        "F:ForEachEnergyX" => step.Amount.Resolve(energyX, starX),
+        "F:ForEachSadnessExhausted" => resolved.SadnessFromLastExhaust(index, step.Parent, in s, rules),
+        _ => null
+    };
+
+    private static void ModifyDamage(in CombatHotState s, HotRules rules, in HotCard card, in ChaosResolutionCards resolved,
+        ChaosDirectPlan plan, int damageIndex, int target,
         bool wasImpaled, bool attackKilled, int energyX, int starX, int priorHits, ref int amount, ref int hits, bool drewSkill = false, bool firstPlay = true, bool shotArrow = false)
     {
         int extraHits = 0;
@@ -545,6 +552,8 @@ internal static partial class ChaosDirect
                     !Condition(in s, rules, plan.Steps[m.Parent], target, wasImpaled, attackKilled, drewSkill, firstPlay, shotArrow)) continue;
             int value = m.Amount.Resolve(energyX, starX);
             int multiplier = m.Dependency < 0 ? 1 : DependencyCount(in s, rules, in card, plan.Steps[m.Dependency], target, priorHits, energyX, starX);
+            if (m.Parent >= 0 && plan.Steps[m.Parent].Kind == DirectKind.Repeat)
+                multiplier = ModifierRepeatCount(in s, rules, in resolved, m.Parent, plan.Steps[m.Parent], energyX, starX) ?? multiplier;
             int scaled = checked(value * multiplier);
             checked
             {

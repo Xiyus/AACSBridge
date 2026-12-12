@@ -40,8 +40,7 @@ internal static class ProxyChecks
         check(ChaosHotCompiler.TryCompile(Card(Atom("I:ProxyAtomic_MultiCast")) with { Cost = -1 }, false, out var cast, out _) &&
             cast.Direct?.Steps[0].Choice is { Effect: ChaosChoiceEffect.EvokeFirst } evoke && evoke.DynamicCount?.Resolve(3, 0) == 3,
             "MultiCast uses the first-orb repeat command with the captured X payment");
-        var generator = new RandomCardGenerator(GeneratedCharacter.Ironclad, 23);
-        var dynamicStrength = Enumerable.Range(0, 53).Select(_ => generator.Generate()).ToArray()[52].Operations[0];
+        var dynamicStrength = RegressionCards.At(GeneratedCharacter.Ironclad, 23, 52).Operations[0];
         check(dynamicStrength.Template == "T:Apply" && ChaosHotCompiler.TryCompile(Card(dynamicStrength), false,
             out var buff, out _, id => id == HotPowerId.StrengthPower ? (ushort)9 : (ushort)0) &&
             (buff.Direct ?? buff.NativeSource)?.Steps.Single() is { Target: DirectTarget.Selected, Amount.Value: 2, Native.Arg0: 9 },

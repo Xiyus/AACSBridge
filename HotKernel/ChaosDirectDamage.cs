@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using CombatSolver.HotKernel;
@@ -10,16 +9,12 @@ internal static partial class ChaosDirect
 {
     // AA's repeated area attack consumes DamageResult.WasTargetKilled before death/revival hooks
     // settle. A before/after roster comparison would also count enemies killed by unrelated effects.
-    // Copy just the stock hit routine and return its actual result flag at each exit.
+    // Keep the stock hit routine and read the final result before it discards the kill flag.
     internal static void Install(Harmony harmony)
     {
         Harmony.ReversePatch(AccessTools.DeclaredMethod(typeof(HotCombatEngine), nameof(HotCombatEngine.DealDamageInternal)),
             new HarmonyMethod(typeof(ChaosDirect), nameof(DealHitReturningKill)),
             AccessTools.DeclaredMethod(typeof(ChaosDirect), nameof(ReturnKillResult)));
-        var draw = AccessTools.GetDeclaredMethods(typeof(HotCombatEngine)).Single(m =>
-            m.Name == nameof(HotCombatEngine.DrawCards) && m.GetParameters().Length == 7);
-        Harmony.ReversePatch(draw,new HarmonyMethod(typeof(ChaosDirect),nameof(DrawWithTypes)),
-            AccessTools.DeclaredMethod(typeof(ChaosDirect),nameof(CollectDrawTypes)));
         ChaosDirectHistory.Install(harmony);
         ChaosInstanceGrowth.Install(harmony);
         harmony.Patch(AccessTools.DeclaredMethod(typeof(HotFoolTarot), nameof(HotFoolTarot.TryDispatchPowerHook)),
@@ -34,56 +29,39 @@ internal static partial class ChaosDirect
 
     private static IEnumerable<CodeInstruction> ReturnKillResult(IEnumerable<CodeInstruction> instructions)
     {
+        var unblocked = AccessTools.PropertyGetter(typeof(HotCombatEngine.HotDamageResult), "Unblocked");
+        var encode = AccessTools.DeclaredMethod(typeof(ChaosDirect), nameof(EncodeDamage));
         var code = instructions.ToList();
-        CodeInstruction ResultLocal(string name)
-        {
-            var field = AccessTools.Field(typeof(HotHookArgs),name);
-            var loads = Enumerable.Range(1,code.Count - 1).Where(i => code[i].StoresField(field)).Select(i => code[i-1]).ToArray();
-            if (loads.Length != 2 || !loads.All(l => l.IsLdloc() && l.LocalIndex() == loads[0].LocalIndex()))
-                throw new NotSupportedException($"CombatSolver changed its damage result field {name}");
-            return loads[0];
-        }
-        var killed = ResultLocal(nameof(HotHookArgs.WasTargetKilled));
-        var blocked = ResultLocal(nameof(HotHookArgs.BlockedDamage));
-        var hp = ResultLocal(nameof(HotHookArgs.UnblockedDamage));
-        foreach (var instruction in code)
-        {
-            if (instruction.opcode == OpCodes.Ret)
+        int returns = 0;
+        for (int i = 1; i < code.Count; i++)
+            if (code[i].opcode == OpCodes.Ret && code[i - 1].Calls(unblocked))
             {
-                yield return new CodeInstruction(OpCodes.Pop).MoveLabelsFrom(instruction).MoveBlocksFrom(instruction);
-                yield return new CodeInstruction(killed.opcode, killed.operand);
-                yield return new CodeInstruction(blocked.opcode, blocked.operand);
-                yield return new CodeInstruction(hp.opcode, hp.operand);
-                yield return new CodeInstruction(OpCodes.Call,AccessTools.DeclaredMethod(typeof(ChaosDirect),nameof(EncodeDamage)));
+                code[i - 1].operand = encode;
+                returns++;
             }
-            yield return instruction;
-        }
+        if (returns != 1) throw new NotSupportedException("Cannot locate the solver's final damage result");
+        return code;
     }
 
-    private static int EncodeDamage(bool kill, int blocked, int hpLost) => kill ? ~(blocked + hpLost) : blocked + hpLost;
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static int DrawWithTypes(ref CombatHotState s, ref HotColdSidecar? cold, HotRules rules,
-        HotExecScratch scratch, int drawCount, bool fromHandDraw, out ushort drewSkill)
-        => throw new InvalidOperationException("AA draw result reader has not been installed");
-
-    private static IEnumerable<CodeInstruction> CollectDrawTypes(IEnumerable<CodeInstruction> instructions)
+    private static int EncodeDamage(in HotCombatEngine.HotDamageResult hit)
     {
-        int writes = 0;
-        foreach (var instruction in instructions)
-        {
-            if (instruction.opcode == OpCodes.Stind_I2 && ++writes == 2)
-            {
-                yield return new CodeInstruction(OpCodes.Ldarg_2).MoveLabelsFrom(instruction).MoveBlocksFrom(instruction);
-                yield return new(OpCodes.Call, AccessTools.DeclaredMethod(typeof(ChaosDirect),nameof(RecordDrawType)));
-            }
-            else yield return instruction;
-        }
-        if (writes != 2) throw new NotSupportedException("Cannot locate the native draw's result assignment");
+        int total = hit.Blocked + hit.Unblocked;
+        return hit.Killed ? ~total : total;
     }
-    private static void RecordDrawType(ref ushort result, ushort cardDefId, HotRules rules)
+
+    private static bool DrewSkill(ref CombatHotState s, ref HotColdSidecar? cold, HotRules rules,
+        HotExecScratch scratch, int amount, bool fromHandDraw)
     {
-        if (rules.Cards[cardDefId].Type == MegaCrit.Sts2.Core.Entities.Cards.CardType.Skill) result = 1;
+        Span<ushort> uids = stackalloc ushort[256];
+        int count = HotCombatEngine.DrawCards(ref s, ref cold, rules, scratch, amount, fromHandDraw, out _, uids);
+        if (count > uids.Length) throw new HotCapacityExceededException("AA draw exceeds the card buffer.");
+        foreach (ushort uid in uids[..count])
+        {
+            int index = HotCombatEngine.FindCardIndexByUidAnyPile(in s, uid);
+            if (index >= 0 && rules.Cards[s.Cards[index].CardDefId].Type == MegaCrit.Sts2.Core.Entities.Cards.CardType.Skill)
+                return true;
+        }
+        return false;
     }
 
     private static void Damage(ref CombatHotState s, ref HotColdSidecar? cold, HotRules rules, HotExecScratch scratch,
@@ -200,7 +178,8 @@ internal static partial class ChaosDirect
         var scope = HotCombatEngine.EnterAttackCommand(scratch, dealer);
         try
         {
-            HotCombatEngine.BeginAttackHooks(ref s, ref cold, rules, scratch, dealer, cardIndex, card.CardDefId, true);
+            HotCombatEngine.BeginAttackHooks(ref s, ref cold, rules, scratch, dealer, cardIndex, card.CardDefId, true,
+                targeting is DirectTarget.Selected or DirectTarget.OstySingle && TargetSlot(in s, selected) is byte target ? target : byte.MaxValue);
             scratch.AttackActive = true;
             Span<byte> enemies = stackalloc byte[16];
             int killed = 0;

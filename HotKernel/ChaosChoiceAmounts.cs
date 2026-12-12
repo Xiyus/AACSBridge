@@ -57,7 +57,7 @@ internal static partial class ChaosChoices
             ChaosChoiceEffect.ToHandIfSpace when op.Template == "I:ProxyAtomic_Dredge" ||
                 op.RuntimeSpec is { Opcode: "move_card", SourceZone:"discard", DestinationZone:"hand", Variant:"selected" } =>
                 step with { Count = atLeastOne },
-            ChaosChoiceEffect.ToDrawTop when op.Template is "R:PutSelectedHandCardsOnDraw" or "R:PutSelectedHandCardOnDraw" =>
+            ChaosChoiceEffect.Ethereal or ChaosChoiceEffect.ToDrawTop when op.Template is "NCR:AddVoidToSelectedHandCard" or "R:PutSelectedHandCardsOnDraw" or "R:PutSelectedHandCardOnDraw" =>
                 step with { Count = ChaosOperationExecutor.SelectionCountForEffect(op, amount) },
             ChaosChoiceEffect.ToDrawTop when op.Template == "F:DiscardToDrawTop" => step with { Count = amount },
             ChaosChoiceEffect.ToDiscard => step with { Count = atLeastOne },

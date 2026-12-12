@@ -120,7 +120,7 @@ internal static partial class ChaosChoices
         var player = captureRoot.Player;
         var pool = ModelDb.Character<Fool>().CardPool;
         CardModel[] Candidates(CardPoolModel p) => CardFactory.FilterForCombat(p.GetUnlockedCards(player.UnlockState,
-            player.RunState.CardMultiplayerConstraint).Where(ChaosOperationExecutor.CanBeRandomlyGeneratedInCombat))
+            player.RunState.CardMultiplayerConstraint))
             .Where(c => c.Tags.Contains(MegaCrit.Sts2.Core.Entities.Cards.CardTag.Shoot) && c.IsAllowedInRun(player.RunState)).ToArray();
         var options = Candidates(pool);
         if (options.Length == 0 && pool is not FoolCardPool) options = Candidates(ModelDb.CardPool<FoolCardPool>());

@@ -21,6 +21,9 @@ internal static class ImportChecks
 
     internal static void Run(Action<bool, string> check)
     {
+        // Establish the real AA contract before replacing definition lookup with the test pool.
+        check(ChaosHotCompiler.TryCompile(ChoiceChecks.Card(ChoiceChecks.Atom("N:E")), false, out _, out _),
+            "the installed energy operation is executable before importing its model");
         var harmony = new Harmony("AutoAnthonyCombatSolverBridge.Tests.HotImport");
         try
         {
@@ -43,7 +46,6 @@ internal static class ImportChecks
                 && def.BaseCost == 1 && def.UpgradedCost == 0 && def.OpCount == 1
                 && HotRootBuilder.BuildCoverageManifest(first).SupportedCardDefs[id],
                 "real C# builder imports an AA card with its slot identity, cost, bytecode and coverage");
-            BackendChecks.CheckCapturedDefinition(def, check);
             check(ChaosHotImport.GetCanonical(first, energy) == id && first.Cards.Count == 2,
                 "repeated registration in one root reuses its canonical definition");
             var second = new Context();
@@ -70,6 +72,10 @@ internal static class ImportChecks
             check(!legal.Any(a => a.Kind == HotActionKind.PlayCard && a.SlotOrHandIdx == 0)
                 && legal.Any(a => a.Kind == HotActionKind.PlayCard && a.SlotOrHandIdx == 1)
                 && legal.Any(a => a.Kind == HotActionKind.EndTurn), "ordinary search retains the other playable card and End Turn");
+            var costs = new int[2];
+            int costCount = HotCombatEngine.EnumerateLegalActionsWithCosts(in state, null, rules, actions, costs, new int[2]);
+            check(actions.Take(costCount).SequenceEqual(legal),
+                "cost-aware search excludes the same unsupported card as ordinary search");
             HotColdSidecar? cold = null;
             var branch = state;
             branch.HandCount = 0; branch.PlayCount = 1;
@@ -177,8 +183,7 @@ internal static class ImportChecks
 
     private static void CheckGrowthKeys(Action<bool, string> check)
     {
-        var generator = new RandomCardGenerator(GeneratedCharacter.Ironclad, 614);
-        var live = Card(Enumerable.Range(0, 39).Select(_ => generator.Generate()).ToArray()[38], "GROWTH_KEY_TEST");
+        var live = Card(RegressionCards.At(GeneratedCharacter.Ironclad, 614, 38), "GROWTH_KEY_TEST");
         var context = new Context();
         ushort id = ChaosHotImport.GetCanonical(context, live);
         var rules = ChoiceChecks.Rules();

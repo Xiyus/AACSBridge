@@ -1,8 +1,6 @@
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using AutoAnthony;
-using CombatSolver;
 using CombatSolver.HotKernel;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
@@ -13,10 +11,8 @@ namespace AutoAnthonyCombatSolverBridge.HotKernel;
 internal static class BackendGate
 {
     private static Func<ChaosCardModel, bool>? _canImport;
-    private static readonly ConditionalWeakTable<CombatState, string> ImportedRoots = new();
 
-    // Root capture and the vanilla model walk are synchronous. Limit permission to this walk
-    // so the Rust eligibility probe can still run the very same vanilla validator.
+    // Only the synchronous managed root walk may admit reviewed mod models.
     [ThreadStatic] private static bool _managedValidation;
 
     internal static void Install(Harmony harmony, Func<ChaosCardModel, bool> canImport)
@@ -26,12 +22,8 @@ internal static class BackendGate
             [typeof(AbstractModel), typeof(string)]);
         var buildRoot = Target(typeof(HotRootBuilder), nameof(HotRootBuilder.BuildFromLive),
             [typeof(CombatState)]);
-        var capture = Target(typeof(CombatRootSnapshot), nameof(CombatRootSnapshot.Capture));
-        var assess = Target(typeof(InCombatRustKernelEligibility), nameof(InCombatRustKernelEligibility.AssessHostEligibility));
         harmony.Patch(checkModel, prefix: new HarmonyMethod(typeof(BackendGate), nameof(CheckModelPrefix)));
         harmony.Patch(buildRoot, transpiler: new HarmonyMethod(typeof(BackendGate), nameof(RouteManagedValidation)));
-        harmony.Patch(capture, postfix: new HarmonyMethod(typeof(BackendGate), nameof(RecordCapturedRoot)));
-        harmony.Patch(assess, postfix: new HarmonyMethod(typeof(BackendGate), nameof(RestrictRustEligibility)));
         _canImport = canImport;
     }
 
@@ -90,22 +82,5 @@ internal static class BackendGate
             };
         }
         finally { _managedValidation = true; }
-    }
-
-    // The live Rust probe does not enumerate every generator pool or retained history card.
-    // Capture runs on the main thread, including when the controller reuses a prebuilt root.
-    internal static void RecordCapturedRoot(CombatState state, CombatRootSnapshot __result)
-    {
-        var imported = Array.Find(__result.HotRoot.Rules.Cards, ChaosHotImport.IsImported);
-        if (imported is null)
-            ImportedRoots.Remove(state);
-        else
-            ImportedRoots.AddOrUpdate(state, imported.Entry);
-    }
-
-    internal static void RestrictRustEligibility(CombatState state, ref RustKernelEligibilityResult __result)
-    {
-        if (__result.IsEligible && ImportedRoots.TryGetValue(state, out var entry))
-            __result = RustKernelEligibilityResult.Ineligible("model_unmapped", $"AutoAnthony card {entry} requires the C# HotKernel.");
     }
 }

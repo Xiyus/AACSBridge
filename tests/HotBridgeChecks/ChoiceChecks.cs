@@ -89,7 +89,7 @@ internal static class ChoiceChecks
             "a renamed pile action rereads its selected count at payment, including the one-card minimum");
         var offer = Step(Atom("CL:ProxyAtomic_Discovery")) with { DynamicCount = new(0, EnergyX: true) };
         var freePower = Step(Atom("I:ProxyAtomic_WhiteNoise"));
-        check(ChaosChoices.ResolveAmount(offer, 7, 0, 1).Count == 4 && ChaosChoices.ResolveAmount(offer, 0, 0, 1).Count == 0 &&
+        check(ChaosChoices.ResolveAmount(offer, 7, 0, 1).Count == 7 && ChaosChoices.ResolveAmount(offer, 12, 0, 1).Count == 10 && ChaosChoices.ResolveAmount(offer, 0, 0, 1).Count == 0 &&
             ChaosChoices.ResolveAmount(freePower, 0, 0, 3).Count == 1,
             "scaled generation preserves the offer cap, zero payment and the single free Power");
         check(ChaosHotCompiler.TryCompile(Card(Atom("D:ChannelFrost") with { OrbOutputId = "plasma" }), false, out _, out _),
@@ -204,9 +204,9 @@ internal static class ChoiceChecks
             "random exhaustion matches the game's stream, no-replacement order, and following RNG value");
         var empty = State();
         empty.Rng[(int)HotRngStream.CombatCardSelection] = HotRng.CreateFromSeed(seed);
-        var upgraded = Execute(Step(Atom("F:UpgradeRandomHand")), in empty);
+        var upgraded = Execute(Step(Atom("NCR:UpgradeRandomDiscardCards")), in empty);
         check(upgraded.Rng[(int)HotRngStream.CombatCardSelection].Counter == 1 && !scratch.NeedsChoice,
-            "TakeRandom advances a shuffle seed even when the Fool's upgrade pool is empty");
+            "TakeRandom advances a shuffle seed even when the discard upgrade pool is empty");
 
         var plasma = Execute(Step(Atom("D:ChannelFrost") with { OrbOutputId = "plasma" }), in empty);
         check(plasma.OrbCount == 1 && rules.Orbs[plasma.Orbs[0].OrbTypeId].OrbId == HotOrbId.Plasma,

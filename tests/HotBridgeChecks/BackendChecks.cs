@@ -13,31 +13,6 @@ using MegaCrit.Sts2.Core.Models.Powers;
 
 internal static class BackendChecks
 {
-    internal static void CheckCapturedDefinition(HotCardDef imported, Action<bool, string> check)
-    {
-        var state = new CombatState();
-        var rules = Empty<HotRules>();
-        var snapshot = Empty<CombatRootSnapshot>();
-        typeof(HotRules).GetProperty(nameof(HotRules.Cards))!.SetValue(rules, new[] { imported });
-        AccessTools.Field(typeof(CombatRootSnapshot), "<HotRoot>k__BackingField")
-            .SetValue(snapshot, new HotRootBundle(rules, default, null));
-        BackendGate.RecordCapturedRoot(state, snapshot);
-        var result = RustKernelEligibilityResult.Eligible();
-        BackendGate.RestrictRustEligibility(state, ref result);
-        check(!result.IsEligible && result.FailureCode == "model_unmapped"
-            && result.Detail!.Contains(imported.Entry, StringComparison.Ordinal),
-            "pooled or historical generated definition forces managed search even outside Rust's live gate");
-        var prior = RustKernelEligibilityResult.Ineligible("partial_unlocks", "existing solver exclusion");
-        result = prior;
-        BackendGate.RestrictRustEligibility(state, ref result);
-        check(result == prior, "an existing native exclusion retains its reason");
-        typeof(HotRules).GetProperty(nameof(HotRules.Cards))!.SetValue(rules, Array.Empty<HotCardDef>());
-        BackendGate.RecordCapturedRoot(state, snapshot);
-        result = RustKernelEligibilityResult.Eligible();
-        BackendGate.RestrictRustEligibility(state, ref result);
-        check(result.IsEligible, "recapturing a vanilla root restores its own Rust eligibility");
-    }
-
     internal static void Run(Action<bool, string> check)
     {
         var stockGate = AccessTools.Method("CombatSolver.HotKernel.VanillaRootGate:ValidateVanillaOnly")
@@ -56,7 +31,7 @@ internal static class BackendChecks
                 return admitted && ReferenceEquals(candidate, card);
             }));
             check(FailedAt(() => stockGate(held), "card", nameof(ChaosCard000)) && calls == 0,
-                "Rust's stock root gate still rejects a Nightmare-held generated card");
+                "stock root gate still rejects a Nightmare-held generated card");
             BackendGate.ValidateManagedRoot(held);
             check(calls == 1, "managed gate checks the exact generated card held by a vanilla power");
             admitted = false;

@@ -36,7 +36,7 @@ internal static class ChaosCallbackRoutes
         if (!KnownCardType(typeof(ChaosCardModel)) || !OtherDraws.Value) return false;
         if (op.Template == "R:DamageUpWhenDrawn") return DamagePath.Value != null;
         if (op.Template == "R:CostDownWhenDrawn") return CostPath.Value != null;
-        if (op.Template is "F:MelodyReplay" or "F:ReplayWahCho" && FoolMelodySubset.Mask(op) != 3)
+        if (op.Template is "F:ReplayMelodyCards" or "F:MelodyReplay" or "F:ReplayWahCho")
             return MelodyRepeats.Value.HasValue;
         if (!ChaosOperationExecutor.RequiresCompositePower(op)) return true;
         if (!KnownCardType(typeof(ChaosCompositePower))) return false;
@@ -225,7 +225,7 @@ internal static class ChaosCallbackRoutes
             "D:GainTemporaryFocus" or "D:GainTemporaryFocusPerUniqueOrb" => ChaosAuxPowers.Kind.PositiveFocus,
             "D:LoseTemporaryFocus" => ChaosAuxPowers.Kind.NegativeFocus,
             // The same printed recipe may bind to a different melody subset on a generated card.
-            "F:ReplayWahCho" or "F:MelodyReplay" => ChaosAuxPowers.Kind.Melody,
+            "F:ReplayMelodyCards" or "F:ReplayWahCho" or "F:MelodyReplay" => ChaosAuxPowers.Kind.Melody,
             _ => (ChaosAuxPowers.Kind?)null };
         if (auxiliary.HasValue)
             foreach (var method in AuxiliaryMethods(auxiliary.Value)) yield return method;
@@ -249,7 +249,7 @@ internal static class ChaosCallbackRoutes
     private static string[] AuxiliaryMethods(ChaosAuxPowers.Kind kind) => kind switch
     {
         ChaosAuxPowers.Kind.Melody => ["Replay.AfterModifyingCardPlayCount","Replay.AfterSideTurnEnd","Replay.get_Mask","Replay.set_Mask",
-            "Replay.get_Type","Replay.get_StackType","Replay.get_InstanceType","MelodyCards.Matches"],
+            "Replay.get_ThisTurn","Replay.set_ThisTurn","Replay.get_Type","Replay.get_StackType","Replay.get_InstanceType","MelodyCards.Matches"],
         ChaosAuxPowers.Kind.PositiveFocus => ["FocusUp.get_OriginModel"],
         _ => ["FocusDown.get_IsPositive","FocusDown.get_OriginModel"]
     };
@@ -334,6 +334,8 @@ internal static class ChaosCallbackRoutes
         "lightning_orb_evoked" => ["AfterOrbEvoked"],
         "draw_pile_shuffled" => ["AfterShuffle"],
         "next_non_minion_enemy_death_this_turn" => ["AfterDeath"],
+        "arrow_dislodged" => ["AfterArrowDislodged"],
+        "next_shot_kills" => ["AfterArrowShot","BeforeAttack","AfterAttack","AfterDeath","AfterCardPlayed"],
         "arrow_impaled" => ["AfterArrowImpaled"],
         "first_arrow_dislodged_each_turn" => ["AfterArrowDislodged","BeforeSideTurnStart"],
         _ => []

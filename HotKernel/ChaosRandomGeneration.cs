@@ -44,7 +44,7 @@ internal static class ChaosRandomGeneration
     {
         ChaosChoices.CaptureBaseResult(def, card);
         if (card.Operations.All(op => op.RuntimeSpec is { SchemaVersion: 1 }) &&
-            !ChaosOperationExecutor.CanBeRandomlyGeneratedInCombat(card.Operations))
+            !ChaosCardDefinitionMetadata.For(card).CanBeGeneratedInCombat)
             Restrictions.Add(def, Restricted);
     }
 

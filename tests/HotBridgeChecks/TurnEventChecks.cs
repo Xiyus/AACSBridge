@@ -9,11 +9,8 @@ internal static class TurnEventChecks
 {
     internal static void Run(Action<bool,string> check, Context ctx, HotRules rules, CombatHotState initial)
     {
-        GeneratedCard Sample(GeneratedCharacter character, int slot)
-        {
-            var generator = new RandomCardGenerator(character, 614);
-            return Enumerable.Range(0, slot + 1).Select(_ => generator.Generate()).ToArray()[slot];
-        }
+        static GeneratedCard Sample(GeneratedCharacter character, int slot) =>
+            RegressionCards.At(character, 614, slot);
         var source = Sample(GeneratedCharacter.Regent, 60);
         check(ChaosHotCompiler.TryCompile(source, false, out _, out _) && ChaosHotCompiler.TryCompile(source, true, out _, out _),
             "a single composite compiles both turn-start and card-play roots on both forms");

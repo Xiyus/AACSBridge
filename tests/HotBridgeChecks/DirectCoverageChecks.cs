@@ -7,20 +7,12 @@ using MegaCrit.Sts2.Core.Entities.Powers;
 
 internal sealed class DirectCoverageChecks
 {
-    private static readonly Dictionary<GeneratedCharacter, GeneratedCard[]> Samples = [];
     private readonly HotRules rules = ChoiceChecks.Rules();
     private readonly HotPowerDef[] defs;
     private readonly Action<bool,string> check;
 
-    private static GeneratedCard Sample(GeneratedCharacter character, int index)
-    {
-        if (!Samples.TryGetValue(character, out var cards))
-        {
-            var generator = new RandomCardGenerator(character, 614);
-            Samples[character] = cards = Enumerable.Range(0, 70).Select(_ => generator.Generate()).ToArray();
-        }
-        return cards[index];
-    }
+    private static GeneratedCard Sample(GeneratedCharacter character, int index) =>
+        RegressionCards.At(character, 614, index);
 
     private static void Set(object target, string property, object value) =>
         target.GetType().GetProperty(property)!.SetValue(target, value);
@@ -98,12 +90,8 @@ internal sealed class DirectCoverageChecks
         ChaosDirect.Execute(ref s, ref cold, rules, scratch, 0, 0, 0, program);
         return scratch;
     }
-    private GeneratedCard Generated(GeneratedCharacter character, int seed, int index)
-    {
-        var generator = new RandomCardGenerator(character, seed);
-        for (int i=0; i<index; i++) generator.Generate();
-        return generator.Generate();
-    }
+    private static GeneratedCard Generated(GeneratedCharacter character, int seed, int index) =>
+        RegressionCards.At(character, seed, index);
     private ChaosHotProgram Compile(GeneratedCard generated)
         => ChaosHotCompiler.TryCompile(generated, false, out var p, out var why, rules.GetPowerDefId) ? p : throw new Exception(why);
 
@@ -222,7 +210,7 @@ internal sealed class DirectCoverageChecks
             "the native generated 109037 damage literal executes in full even though the solver heuristic field is 16-bit");
 
         var looseTag = Generated(GeneratedCharacter.Necrobinder,615,69);
-        var metadata = AutoAnthony.ChaosCardPresentationMetadata.For(looseTag);
+        var metadata = AutoAnthony.ChaosCardDefinitionMetadata.For(looseTag);
         var looseOsty = State();
         Play(ref looseOsty,Compile(looseTag));
         check(looseTag.Tags.Contains(ChaosCardGenerator.CardTag.OstyAttack) && !metadata.BuiltInTags.Contains(MegaCrit.Sts2.Core.Entities.Cards.CardTag.OstyAttack) &&
@@ -560,9 +548,10 @@ internal sealed class DirectCoverageChecks
         var missingPreview = new List<string>();
         foreach (var character in Enum.GetValues<GeneratedCharacter>())
         {
+            var generator = new RandomCardGenerator(character, 614);
             for (int index = 0; index < 70; index++)
             {
-                var generated = Sample(character,index);
+                var generated = generator.Generate();
                 if (generated.Type != GeneratedCardType.Attack) continue;
                 var template = Activator.CreateInstance<HotCardDef>();
                 ChaosDirect.CapturePreview(template, generated);

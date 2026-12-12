@@ -384,6 +384,21 @@ internal static partial class ChaosChoices
             HotPileKind.Hand => HotChoiceKind.HandCard, HotPileKind.Draw => HotChoiceKind.DrawPile,
             HotPileKind.Discard => HotChoiceKind.DiscardPile, _ => throw new ArgumentOutOfRangeException(nameof(step))
         };
+        var intent = step.Effect switch
+        {
+            ChaosChoiceEffect.Discard => HotChoiceIntent.Discard,
+            ChaosChoiceEffect.Exhaust => HotChoiceIntent.Exhaust,
+            ChaosChoiceEffect.Upgrade => HotChoiceIntent.Upgrade,
+            ChaosChoiceEffect.Transform or ChaosChoiceEffect.TransformRandom => HotChoiceIntent.Transform,
+            ChaosChoiceEffect.CloneSelected or ChaosChoiceEffect.Nightmare => HotChoiceIntent.Copy,
+            ChaosChoiceEffect.PlaySelected => HotChoiceIntent.AutoPlay,
+            ChaosChoiceEffect.ToDrawTop => HotChoiceIntent.PutOnDrawTop,
+            ChaosChoiceEffect.Ethereal => HotChoiceIntent.MakeEthereal,
+            ChaosChoiceEffect.Retain => HotChoiceIntent.Retain,
+            ChaosChoiceEffect.SlyThisTurn => HotChoiceIntent.MakeSly,
+            ChaosChoiceEffect.ToHand or ChaosChoiceEffect.ToHandIfSpace => HotChoiceIntent.ToHand,
+            _ => HotChoiceIntent.Unknown
+        };
         bool optional = step.Pick == ChaosPick.Optional;
         if (scratch.VakuuAutoSelectRules is null && scratch.ChoiceCursor + selected.Length > scratch.Choices.Length)
             throw new HotCapacityExceededException("AA selection exceeds the solver's replay capacity.");
@@ -393,7 +408,7 @@ internal static partial class ChaosChoices
         while (count < selected.Length)
         {
             if (!HotCombatEngine.RequestChoiceFiltered(ref s, scratch, kind, source, optional ? (byte)0 : (byte)1,
-                    1, candidates, out var choice, cold))
+                    1, candidates, out var choice, cold, intent))
             {
                 var prompt = Prompts.GetOrCreateValue(scratch);
                 prompt.Source = source;

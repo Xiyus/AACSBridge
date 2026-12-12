@@ -47,15 +47,15 @@ internal static class FormAndTurnChecks
             check(fresh.BaseStarCost == 1 && fresh.LocalKeywordsMask == HotCardKeywordMask.Retain && fresh.UpgradeLevel == 1,
                 "an already upgraded AA card generated into combat gets the upgraded cost and keywords");
 
-            var generator = new RandomCardGenerator(GeneratedCharacter.Silent, 614);
-            var corpus = Enumerable.Range(0, 70).Select(_ => generator.Generate()).ToArray();
-            var shivs = corpus[52];
+            var shivs = RegressionCards.At(GeneratedCharacter.Silent, 614, 52);
             check(ChaosHotCompiler.TryCompile(shivs, false, out var plainShivs, out _) && plainShivs.Turns != null &&
                 plainShivs.Direct?.Steps is [{ Choice: { Effect: ChaosChoiceEffect.Generate, Count: 4, Token.Upgraded: false } }] &&
                 ChaosHotCompiler.TryCompile(shivs, true, out var upgradedShivs, out _) && upgradedShivs.Turns != null &&
                 upgradedShivs.Direct?.Steps is [{ Choice: { Effect: ChaosChoiceEffect.Generate, Count: 4, Token.Upgraded: true } }],
                 "upgrading the immediate Shivs on a poison listener keeps their upgrade attached to the correct operation");
-            var energy = corpus.First(c => c.Operations.Count == 2 && c.Operations[0].Template == "C:NextTurnStart" && c.Operations[1].Template == "N:E");
+            var energy = ChoiceChecks.Card(ChoiceChecks.Atom("C:NextTurnStart"),
+                ChoiceChecks.Amount(ChoiceChecks.Atom("N:E"), 2) with
+                    { Parameters = new Dictionary<string,int> { ["triggerIndex"] = 0 } });
             if (!ChaosHotCompiler.TryCompile(energy, false, out var basic, out string why) || basic.Turns is not { Once: true } once)
                 throw new Exception("Delayed energy " + why);
             var repeat = once with { Once = false, Hook = HotHookMask.AfterAutoPostPlay };

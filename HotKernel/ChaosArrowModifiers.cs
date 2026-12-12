@@ -28,12 +28,12 @@ internal static partial class ChaosDirect
         try
         {
             if (!plan.TrackKills && !plan.TrackDamage)
-                return HotFoolTarot.ExecuteShootArrowCard(ref state, ref cold, rules, scratch, card.CardDefId, damage, hits, target, cardIndex);
+                return HotFoolTarot.ExecuteShootArrowCard(ref state, ref cold, rules, scratch, card.CardDefId, damage, hits, target, cardIndex, card.CardUid);
 
             // The ordinary arrow command discards DamageResults. Its three native phases are
             // publicized so the shared attack implementation can retain the exact hit results.
             lastDamage = 0;
-            int arrow = HotFoolTarot.ShootArrowRaw(ref state, ref cold, rules, scratch, card.CardDefId);
+            int arrow = HotFoolTarot.ShootArrowRaw(ref state, ref cold, rules, scratch, card.CardDefId, card.CardUid);
             if (scratch.NeedsChoice || arrow < 0) return false;
             if (!HotCombatEngine.IsValidEnemyTarget(in state, target))
             {

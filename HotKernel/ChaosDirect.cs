@@ -206,8 +206,11 @@ internal static partial class ChaosDirect
         (uint)i < card.Operations.Count && card.Operations[i].Template == "D:ChannelGlass" &&
         card.Operations.Count(op => op.Template == "D:ChannelGlass") == 1;
 
-    private static bool IsImmediateRepeat(GeneratorOperation op) => op.Scope == OperationScope.ConditionalTrigger &&
-        op.Template is "D:ForEachEnergySpentThisTurn" or "F:ForEachMelody" or "F:ForEachEnergyX" or "F:ForEachSadnessExhausted" or
+    internal static bool IsModifierRepeat(GeneratorOperation op) => op.Scope == OperationScope.ConditionalTrigger &&
+        op.Template is "F:ForEachMelody" or "F:ForEachEnergyX" or "F:ForEachSadnessExhausted";
+
+    private static bool IsImmediateRepeat(GeneratorOperation op) => IsModifierRepeat(op) ||
+        op.Scope == OperationScope.ConditionalTrigger && op.Template is "D:ForEachEnergySpentThisTurn" or
         "C:forEach" or "C:forEachExhaustedCard" or "C:forEachExhaustedNonAttack" or "C:forEachDiscarded" or "D:ForEachExhaustedStatus";
 
     private static DirectTarget PowerTarget(HotCardOpKind kind) => kind switch

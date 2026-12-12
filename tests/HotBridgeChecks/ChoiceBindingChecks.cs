@@ -46,6 +46,14 @@ internal sealed class ChoiceBindingChecks(Action<bool,string> check)
     private void SharedSelections()
     {
         var hand = Hand();
+        var multi = Card(Marker(), Amount(Bound("NCR:AddVoidToSelectedHandCard"), 2));
+        if (!ChaosHotCompiler.TryCompile(multi, false, out var ethereal, out var why)) throw new Exception(why);
+        var markedPair = Play(in hand, ethereal,
+            new HotChoiceSelection(HotChoiceKind.HandCard, 12, 2), new HotChoiceSelection(HotChoiceKind.HandCard, 13, 3));
+        check(!scratch.NeedsChoice && scratch.ChoiceCursor == 2 &&
+            (markedPair.Cards[0].LocalKeywordsMask & HotCardKeywordMask.Ethereal) == 0 &&
+            (markedPair.Cards[1].LocalKeywordsMask & markedPair.Cards[2].LocalKeywordsMask & HotCardKeywordMask.Ethereal) != 0,
+            "Necrobinder applies Ethereal to both chosen instances without marking the first hand card");
         var card = Card(Marker(), Bound("R:PutSelectedHandCardOnDraw"), Bound("I:UpgradeThatCard"),
             Bound("NCR:AddRetainToSelectedHandCard"));
         if (!ChaosHotCompiler.TryCompile(card, false, out var program, out string error)) throw new Exception(error);

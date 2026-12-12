@@ -6,6 +6,7 @@ using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat.History;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Models;
@@ -54,12 +55,14 @@ public static partial class FixedSampleGameChecks
         h.Patch(AccessTools.DeclaredMethod(typeof(HotRootBuilder), nameof(HotRootBuilder.BuildFromLive)),
             prefix: new HarmonyMethod(typeof(FixedSampleGameChecks), nameof(FinishPoolSetup)) { priority = Priority.First },
             postfix: new HarmonyMethod(typeof(FixedSampleGameChecks), nameof(CheckRoot)) { priority = Priority.Last });
-        if (request!.PlayGeneratedFirst) h.Patch(AccessTools.DeclaredMethod(typeof(HotCombatEngine), nameof(HotCombatEngine.EnumerateLegalActions)),
-            postfix: new HarmonyMethod(typeof(FixedSampleGameChecks), nameof(ChooseFirstMove)));
+        if (request!.PlayGeneratedFirst) h.Patch(AccessTools.DeclaredMethod(typeof(HotCombatEngine), nameof(HotCombatEngine.EnumerateLegalActionsCore)),
+            postfix: new HarmonyMethod(typeof(FixedSampleGameChecks), nameof(ChooseFirstMove)) { priority = Priority.Last });
         if (request.Trace)
         {
             h.Patch(AccessTools.DeclaredMethod(typeof(CombatHistory), nameof(CombatHistory.CardPlayStarted)),
                 postfix: new HarmonyMethod(typeof(FixedSampleGameChecks), nameof(RecordNativePlay)));
+            h.Patch(AccessTools.DeclaredMethod(typeof(CombatHistory), nameof(CombatHistory.DamageReceived)),
+                postfix: new HarmonyMethod(typeof(FixedSampleGameChecks), nameof(RecordNativeHit)));
             h.Patch(AccessTools.DeclaredMethod(typeof(OrbCmd), nameof(OrbCmd.EvokeNext)),
                 prefix: new HarmonyMethod(typeof(FixedSampleGameChecks), nameof(RecordNativeEvoke)));
         }
@@ -78,7 +81,7 @@ public static partial class FixedSampleGameChecks
             AccessTools.DeclaredMethod(typeof(FixedSampleGameChecks), nameof(UseSample)));
     }
 
-    private sealed record Outcome(string Card, bool Upgraded, int Energy, int Block, string[] Hand);
+    private sealed record Outcome(string Card, bool Upgraded, int Energy, int Block, string[] Hand, int EtherealInHand);
     private static Outcome? prediction;
     private static bool compared;
     private static void PredictImmediate(HotRootBundle root)
@@ -95,7 +98,8 @@ public static partial class FixedSampleGameChecks
         var card = state.Cards[action.SlotOrHandIdx];
         Advance(ref state, ref cold, rules, new HotExecScratch(), action);
         prediction = new(rules.Cards[card.CardDefId].Entry, card.UpgradeLevel > 0, state.Energy, state.Player.Block,
-            Enumerable.Range(0, state.HandCount).Select(i => rules.Cards[state.Cards[i].CardDefId].Entry).ToArray());
+            Enumerable.Range(0, state.HandCount).Select(i => rules.Cards[state.Cards[i].CardDefId].Entry).ToArray(),
+            Enumerable.Range(0, state.HandCount).Count(i => (state.Cards[i].LocalKeywordsMask & HotCardKeywordMask.Ethereal) != 0));
     }
 
     private static void RecordImmediateOutcome(CardPlay cardPlay)
@@ -104,10 +108,13 @@ public static partial class FixedSampleGameChecks
         prediction = null;
         compared = true;
         var player = cardPlay.Player;
+        var hand = PileType.Hand.GetPile(player).Cards;
         var actual = new Outcome(cardPlay.Card.Id.Entry, cardPlay.Card.IsUpgraded, player.PlayerCombatState!.Energy,
-            player.Creature.Block, PileType.Hand.GetPile(player).Cards.Select(c => c.Id.Entry).ToArray());
+            player.Creature.Block, hand.Select(c => c.Id.Entry).ToArray(),
+            hand.Count(c => c.GetKeywordsWithSources(KeywordSources.Local).Contains(CardKeyword.Ethereal)));
         bool matches = expected.Upgraded == actual.Upgraded && expected.Energy == actual.Energy &&
-            expected.Block == actual.Block && expected.Hand.SequenceEqual(actual.Hand);
+            expected.Block == actual.Block && expected.Hand.SequenceEqual(actual.Hand) &&
+            expected.EtherealInHand == actual.EtherealInHand;
         File.WriteAllText(Path.Combine(Path.GetDirectoryName(output)!, "aacs-immediate-outcome.json"),
             JsonSerializer.Serialize(new { matches, expected, actual }));
     }
@@ -121,6 +128,15 @@ public static partial class FixedSampleGameChecks
             TargetHp = cardPlay.Target?.CurrentHp, Orbs = combat.OrbQueue.Orbs.Select(orb => orb.Id.Entry).ToArray() };
         File.AppendAllText(Path.Combine(Path.GetDirectoryName(output)!, "aacs-native-plays.jsonl"),
             JsonSerializer.Serialize(play) + Environment.NewLine);
+    }
+
+    private static void RecordNativeHit(CardModel? cardSource, DamageResult result)
+    {
+        if (cardSource is not ChaosCardModel source) return;
+        var hit = new { Turn = source.Owner.PlayerCombatState?.TurnNumber, Card = source.Id.Entry,
+            Melodies = MelodyCmd.MelodyCount(source.Owner), result.TotalDamage, result.OverkillDamage };
+        File.AppendAllText(Path.Combine(Path.GetDirectoryName(output)!, "aacs-native-hits.jsonl"),
+            JsonSerializer.Serialize(hit) + Environment.NewLine);
     }
 
     private static void RecordNativeEvoke(Player player, bool dequeue)

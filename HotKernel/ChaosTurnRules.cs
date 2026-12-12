@@ -21,6 +21,7 @@ internal sealed record ChaosTurnProgram(HotHookMask Hook, bool Once, string Even
         | ChaosCombatRules.Listeners(Rules) | (Root >= 0 ? HotHookMask.BeforeTurnEnd | HotHookMask.BeforeSideTurnStart : 0);
     private HotHookMask LocalListeners => (Hook == HotHookMask.AfterPlayerTurnStartEarly ? HotHookMask.AfterSideTurnStart : Hook)
         | (ExpiresAfter.HasValue ? HotHookMask.AfterTurnEnd : 0)
+        | (Event == "next_shot_kills" ? HotHookMask.BeforeAttack | HotHookMask.AfterAttack | HotHookMask.AfterCardPlayed : 0)
         | (Event == "stars_spent_or_gained" ? HotHookMask.AfterCardPlayed : 0)
         | (Event is "cards_played_this_turn_threshold" or "first_status_drawn_each_turn" or "first_attack_or_skill_each_turn"
             or "first_zero_cost_attack_played_each_turn" or "first_arrow_dislodged_each_turn" or "all_melodies_gained"

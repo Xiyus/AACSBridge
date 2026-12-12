@@ -65,7 +65,7 @@ internal static class ChaosHotImport
         Patch(typeof(HotRootBuilder), nameof(HotRootBuilder.EnsureMissingVanillaCharacterDomainPool), prefix: nameof(RouteTransformPool));
         Patch(typeof(HotRootBuilder), nameof(HotRootBuilder.BuildFromLive), postfix: nameof(FreezePools));
         Patch(typeof(HotRootBuilder), nameof(HotRootBuilder.BuildFromLive), postfix: nameof(SeedHistory));
-        Patch(typeof(HotCombatEngine), nameof(HotCombatEngine.EnumerateLegalActions), transpiler: nameof(FilterManualCandidates));
+        Patch(typeof(HotCombatEngine), nameof(HotCombatEngine.EnumerateLegalActionsCore), postfix: nameof(FilterManualCandidates));
         Patch(typeof(HotCombatEngine), nameof(HotCombatEngine.ExecuteCardEffects), prefix: nameof(GuardEffect));
 
         // Patch the consumers. Small auto-property getters can be inlined. A pool is
@@ -331,29 +331,24 @@ internal static class ChaosHotImport
                 __result.SupportedCardDefs[def.DefId] = true;
     }
 
-    private static IEnumerable<CodeInstruction> FilterManualCandidates(IEnumerable<CodeInstruction> instructions)
+    // Both entry points use the same action buffer. Costs are indexed by hand slot.
+    private static void FilterManualCandidates(in CombatHotState s, HotRules rules, Span<HotAction> dst, ref int __result)
     {
-        int replacements = 0;
-        foreach (var instruction in instructions)
+        int count = 0;
+        for (int i = 0; i < __result; i++)
         {
-            if (instruction.operand is MethodInfo method && method.DeclaringType == typeof(HotCombatEngine)
-                && method.Name == nameof(HotCombatEngine.CanPlayCard) && method.GetParameters().Length == 4)
+            var action = dst[i];
+            if (action.Kind == HotActionKind.PlayCard)
             {
-                instruction.operand = ((CanPlay)CanSearchManual).Method;
-                replacements++;
+                ref readonly var card = ref s.Cards[action.SlotOrHandIdx];
+                var def = rules.Cards[card.CardDefId];
+                if (Boundaries.TryGetValue(def, out _) ||
+                    SeparatePrograms.TryGetValue(def, out var forms) && forms.At(card.UpgradeLevel) == null) continue;
             }
-            yield return instruction;
+            if (count != i) dst[count] = action;
+            count++;
         }
-        if (replacements != 1) throw new InvalidOperationException("CombatSolver manual action enumeration changed.");
-    }
-
-    private delegate bool CanPlay(in CombatHotState s, HotColdSidecar? cold, HotRules rules, int handIdx);
-    private static bool CanSearchManual(in CombatHotState s, HotColdSidecar? cold, HotRules rules, int handIdx)
-    {
-        var card = s.Cards[handIdx];
-        var def = rules.Cards[card.CardDefId];
-        return !Boundaries.TryGetValue(def, out _) && (!SeparatePrograms.TryGetValue(def, out var forms) || forms.At(card.UpgradeLevel) != null)
-            && HotCombatEngine.CanPlayCard(in s, cold, rules, handIdx);
+        __result = count;
     }
 
     private static bool GuardEffect(ref CombatHotState s, ref HotColdSidecar? cold, HotRules rules,

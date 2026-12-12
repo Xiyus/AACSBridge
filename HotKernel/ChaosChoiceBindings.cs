@@ -186,7 +186,7 @@ internal static partial class ChaosChoices
         }
         if (step.Effect == ChaosChoiceEffect.ExhaustReferenced) step = step with { Effect = ChaosChoiceEffect.Exhaust };
         ReadOnlySpan<ushort> selected = single == 0 ? [] : [single];
-        if (op.Template is "R:PutSelectedHandCardsOnDraw" or "R:PutSelectedHandCardOnDraw" or "CL:TransformSelectedHandCards")
+        if (op.Template is "R:PutSelectedHandCardsOnDraw" or "R:PutSelectedHandCardOnDraw" or "CL:TransformSelectedHandCards" or "NCR:AddVoidToSelectedHandCard")
         {
             if (many != null) selected = many;
             if (step.Count == 0 && op.Template != "CL:TransformSelectedHandCards") return true;
